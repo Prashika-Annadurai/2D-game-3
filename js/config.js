@@ -13,10 +13,28 @@ export const MAX_DELTA_TIME = 0.05;
 
 export const GAME_STATES = Object.freeze({
   MENU: 'MENU',
+  CAMPAIGN_SELECT: 'CAMPAIGN_SELECT',
   PLAYING: 'PLAYING',
   PAUSED: 'PAUSED',
   LEVEL_COMPLETE: 'LEVEL_COMPLETE',
+  CAMPAIGN_COMPLETE: 'CAMPAIGN_COMPLETE',
   GAME_OVER: 'GAME_OVER',
+});
+
+export const CAMPAIGN_STORAGE_KEY = 'beacon_and_brine_campaign_v1';
+export const CAMPAIGN_STORAGE_VERSION = 1;
+
+export const CAMPAIGN_LAYOUT = Object.freeze({
+  cols: 5,
+  rows: 2,
+  startX: 46,
+  startY: 98,
+  cardWidth: 170,
+  cardHeight: 196,
+  gapX: 14,
+  gapY: 16,
+  backButton: Object.freeze({ x: 32, y: 20, width: 116, height: 34 }),
+  playButton: Object.freeze({ x: 794, y: 534, width: 160, height: 40 }),
 });
 
 export const INTERACTION_STATES = Object.freeze({
@@ -40,6 +58,8 @@ export const KEY_BINDINGS = Object.freeze({
   CONFIRM_SELECTION: Object.freeze(['Enter']),
   CLEAR_SELECTION: Object.freeze(['KeyC', 'Backspace']),
   RESTART_LEVEL: Object.freeze(['KeyR']),
+  NEXT_LEVEL: Object.freeze(['KeyN']),
+  OPEN_CAMPAIGN: Object.freeze(['KeyL']),
 });
 
 export const PUMP_DEFAULTS = Object.freeze({
