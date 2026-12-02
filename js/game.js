@@ -11,8 +11,10 @@ import { Cistern } from './cistern.js';
 import { InteractionManager, hitTestBounds } from './interaction.js';
 import { ObjectiveManager } from './objectiveManager.js';
 import { ScrewPump } from './screwPump.js';
+import { Token, TokenManager } from './token.js';
 import { WaterManager, getPumpTransportGeometry } from './waterManager.js';
 import { WaterParcel } from './waterParcel.js';
+import { WindManager } from './windManager.js';
 
 const VALID_STATES = new Set(Object.values(GAME_STATES));
 
@@ -121,6 +123,8 @@ export class Game {
   #cisterns = [];
   #cisternsById = new Map();
   #objective = new ObjectiveManager({ requiredDeliveries: 3 });
+  #windManager = new WindManager();
+  #tokenManager = new TokenManager();
   #holdRotatingPumpId = null;
   #activePrismDirection = 0; // -1 | 0 | 1 for selected prism rotation
   #activePrismId = null;
@@ -131,6 +135,7 @@ export class Game {
   constructor() {
     this.#initDemoMachinery();
     this.#initDemoWaterParcels();
+    this.#initDemoTokens();
     this.#optics.traceBeam();
   }
 
@@ -186,6 +191,14 @@ export class Game {
     return this.#objective;
   }
 
+  get windManager() {
+    return this.#windManager;
+  }
+
+  get tokenManager() {
+    return this.#tokenManager;
+  }
+
   get hoveredCrank() {
     return this.#hoveredCrank ? { ...this.#hoveredCrank } : null;
   }
@@ -234,6 +247,8 @@ export class Game {
     this.#optics.reset();
     this.#resetCisterns();
     this.#objective.reset();
+    this.#windManager.reset();
+    this.#tokenManager.reset();
     this.#interaction.reset();
     this.#syncSelection();
     this.#hoveredCrank = null;
@@ -288,6 +303,8 @@ export class Game {
     this.#optics.reset();
     this.#resetCisterns();
     this.#objective.reset();
+    this.#windManager.reset();
+    this.#tokenManager.reset();
     this.setState(GAME_STATES.MENU);
   }
 
@@ -303,6 +320,8 @@ export class Game {
     this.#optics.reset();
     this.#resetCisterns();
     this.#objective.reset();
+    this.#windManager.reset();
+    this.#tokenManager.reset();
   }
 
   /**
@@ -390,6 +409,51 @@ export class Game {
         );
       });
     }
+  }
+
+  #initDemoTokens() {
+    this.#tokenManager.clear();
+    this.#tokenManager.setLedges([
+      {
+        id: 'ledge-guarded',
+        x: 265,
+        y: 112,
+        width: 115,
+        height: 14,
+        guardLeft: true,
+        guardRight: true,
+        windExposure: 0.85,
+      },
+      {
+        id: 'ledge-unguarded',
+        x: 550,
+        y: 112,
+        width: 115,
+        height: 14,
+        guardLeft: false,
+        guardRight: false,
+        windExposure: 1.15,
+      },
+    ]);
+
+    this.#tokenManager.addToken(
+      new Token({
+        id: 'token-guarded',
+        label: 'T1',
+        x: 285,
+        y: 88,
+        mass: 1.1,
+      })
+    );
+    this.#tokenManager.addToken(
+      new Token({
+        id: 'token-unguarded',
+        label: 'T2',
+        x: 590,
+        y: 88,
+        mass: 0.75,
+      })
+    );
   }
 
   #resetPumps() {
@@ -676,6 +740,20 @@ export class Game {
     }
 
     this.#optics.traceBeam();
+    this.#windManager.update(dt);
+
+    const tokenEvents = this.#tokenManager.update(
+      dt,
+      this.#windManager.getState()
+    );
+    for (const evt of tokenEvents) {
+      const token = this.#tokenManager.getToken(evt.tokenId);
+      if (evt.type === 'fell') {
+        this.#interactionStatus = `${token?.label ?? evt.tokenId} blown off unguarded ledge!`;
+      } else if (evt.type === 'respawn') {
+        this.#interactionStatus = `${token?.label ?? evt.tokenId} respawned on ledge.`;
+      }
+    }
 
     for (const cistern of this.#cisterns) {
       cistern.update(dt);

@@ -9,6 +9,7 @@ import {
   PALETTE,
   WATER_DEFAULTS,
   WATER_PARCEL_STATES,
+  WIND_PHASES,
 } from './config.js';
 import { EnvironmentRenderer } from './environment.js';
 import { getPumpTransportGeometry } from './waterManager.js';
@@ -193,6 +194,24 @@ export class Renderer {
     ctx.textBaseline = 'middle';
     ctx.fillText(GAME_IDENTITY.TITLE, 24, 24);
 
+    // Wind condition HUD indicator
+    const windState = game.windManager?.getState?.();
+    if (windState) {
+      const arrow = windState.direction === 1 ? '→' : '←';
+      let windText = 'WIND: CALM';
+      let windColor = PALETTE.textSecondary;
+      if (windState.phase === WIND_PHASES.WARNING) {
+        windText = `GUST ${arrow} IN ${windState.timeUntilGust.toFixed(1)}s`;
+        windColor = '#f5c469';
+      } else if (windState.phase === WIND_PHASES.GUST) {
+        windText = `GUST ${arrow} ACTIVE`;
+        windColor = '#8ae4f2';
+      }
+      ctx.font = `bold 12px ${FONTS.mono}`;
+      ctx.fillStyle = windColor;
+      ctx.fillText(windText, 178, 24);
+    }
+
     const progress = game.objective?.getProgress?.();
     const objectiveText = progress ? progress.label : 'DELIVER WATER: 0 / 3';
 
@@ -211,6 +230,8 @@ export class Renderer {
     ctx.fillText('R: Reset • P/Esc: Pause', CANVAS_WIDTH - 24, 24);
 
     this.#drawOpticalBeam(ctx, game.optics);
+    this.#drawWindStreaks(ctx, game.windManager?.getState?.(), game.playTime);
+    this.#drawLedgesAndTokens(ctx, game.tokenManager);
     this.#drawPumpWaterPorts(ctx, game.pumps ?? []);
     this.#drawCisterns(ctx, game.cisterns ?? []);
     this.#drawScrewPumps(ctx, game);
@@ -806,6 +827,134 @@ export class Renderer {
         y + height + 14
       );
 
+      ctx.restore();
+    }
+  }
+
+  #drawWindStreaks(ctx, windState, playTime) {
+    if (!windState || windState.phase === WIND_PHASES.CALM) {
+      return;
+    }
+
+    const isWarning = windState.phase === WIND_PHASES.WARNING;
+    const alpha = isWarning
+      ? 0.14 + 0.1 * Math.sin(playTime * 10)
+      : 0.18 + 0.28 * windState.normalizedIntensity;
+
+    ctx.save();
+    ctx.strokeStyle = isWarning
+      ? `rgba(245, 196, 105, ${alpha.toFixed(3)})`
+      : `rgba(138, 228, 242, ${alpha.toFixed(3)})`;
+    ctx.lineWidth = isWarning ? 1.2 : 1.8;
+
+    const speed = isWarning ? 90 : 280;
+    const dir = windState.direction;
+    for (let i = 0; i < 6; i++) {
+      const y = 86 + i * 42;
+      const baseX = ((playTime * speed * dir + i * 130) % 720 + 720) % 720;
+      const x = 250 + baseX;
+      const len = isWarning ? 26 : 52;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + len * dir, y);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  #drawLedgesAndTokens(ctx, tokenManager) {
+    if (!tokenManager) {
+      return;
+    }
+
+    // Draw platforms / ledges
+    for (const ledge of tokenManager.getLedges()) {
+      ctx.save();
+      ctx.fillStyle = PALETTE.stoneDark;
+      ctx.strokeStyle = PALETTE.brassMid;
+      ctx.lineWidth = 1.5;
+      this.#roundRect(ctx, ledge.x, ledge.y, ledge.width, ledge.height, 3);
+      ctx.fill();
+      ctx.stroke();
+
+      // Raised brass end-stops on guarded ledges
+      ctx.fillStyle = PALETTE.brassBright;
+      if (ledge.guardLeft) {
+        ctx.fillRect(ledge.x, ledge.y - 10, 5, 12);
+      }
+      if (ledge.guardRight) {
+        ctx.fillRect(ledge.x + ledge.width - 5, ledge.y - 10, 5, 12);
+      }
+
+      ctx.textAlign = 'center';
+      ctx.font = `10px ${FONTS.mono}`;
+      ctx.fillStyle = PALETTE.textMuted;
+      ctx.fillText(
+        ledge.guardLeft || ledge.guardRight ? 'GUARDED' : 'UNGUARDED',
+        ledge.x + ledge.width / 2,
+        ledge.y + ledge.height + 10
+      );
+      ctx.restore();
+    }
+
+    // Draw tokens
+    for (const token of tokenManager.getTokens()) {
+      const st = token.getState();
+      ctx.save();
+
+      if (!st.active) {
+        // Respawn ghost indicator at spawn position
+        ctx.setLineDash([4, 3]);
+        ctx.strokeStyle = 'rgba(232, 193, 116, 0.5)';
+        ctx.lineWidth = 1.5;
+        this.#roundRect(ctx, st.spawnX, st.spawnY, st.width, st.height, 4);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.font = `10px ${FONTS.mono}`;
+        ctx.fillStyle = PALETTE.brassBright;
+        ctx.fillText(
+          `${st.respawnTimer.toFixed(1)}s`,
+          st.spawnX + st.width / 2,
+          st.spawnY + st.height / 2
+        );
+        ctx.restore();
+        continue;
+      }
+
+      // Sliding motion trail
+      if (st.sliding) {
+        ctx.strokeStyle = 'rgba(138, 228, 242, 0.45)';
+        ctx.lineWidth = 2.5;
+        const tailX = st.x + st.width / 2 - Math.sign(st.vx) * 18;
+        ctx.beginPath();
+        ctx.moveTo(tailX, st.y + st.height / 2);
+        ctx.lineTo(st.x + st.width / 2, st.y + st.height / 2);
+        ctx.stroke();
+      }
+
+      ctx.fillStyle = st.falling
+        ? PALETTE.copperBright
+        : st.sliding
+          ? '#2a6f7d'
+          : PALETTE.copper;
+      ctx.strokeStyle = st.falling
+        ? '#ffd384'
+        : st.sliding
+          ? '#8ae4f2'
+          : PALETTE.brassBright;
+      ctx.lineWidth = 2;
+      this.#roundRect(ctx, st.x, st.y, st.width, st.height, 5);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = `bold 11px ${FONTS.mono}`;
+      ctx.fillStyle = PALETTE.textPrimary;
+      ctx.fillText(st.label, st.x + st.width / 2, st.y + st.height / 2 + 0.5);
       ctx.restore();
     }
   }
