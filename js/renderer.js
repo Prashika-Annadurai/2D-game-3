@@ -1,4 +1,5 @@
 import {
+  CAMPAIGN_LAYOUT,
   CANVAS_HEIGHT,
   CANVAS_WIDTH,
   FONTS,
@@ -11,6 +12,7 @@ import {
   WATER_PARCEL_STATES,
   WIND_PHASES,
 } from './config.js';
+import { getCampaignCardRect } from './campaignManager.js';
 import { EnvironmentRenderer } from './environment.js';
 import { HudRenderer } from './hud.js';
 import { getPumpTransportGeometry } from './waterManager.js';
@@ -55,15 +57,25 @@ export class Renderer {
     ctx.clearRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
 
     const ambientPhase =
-      game.state === GAME_STATES.MENU ? game.menuTime : game.playTime;
-    const isMenu = game.state === GAME_STATES.MENU;
+      game.state === GAME_STATES.MENU ||
+      game.state === GAME_STATES.CAMPAIGN_SELECT
+        ? game.menuTime
+        : game.playTime;
+    const isMenuLike =
+      game.state === GAME_STATES.MENU ||
+      game.state === GAME_STATES.CAMPAIGN_SELECT;
 
     this.#environment.render(ctx, ambientPhase, {
-      showPlayfieldGuide: !isMenu,
+      showPlayfieldGuide: !isMenuLike,
     });
 
-    if (isMenu) {
+    if (game.state === GAME_STATES.MENU) {
       this.#drawMenuScreen(ctx, game);
+      return;
+    }
+
+    if (game.state === GAME_STATES.CAMPAIGN_SELECT) {
+      this.#drawCampaignSelectScreen(ctx, game);
       return;
     }
 
@@ -74,25 +86,31 @@ export class Renderer {
         ctx,
         'PAUSED',
         'Machinery and wind hazards halted.',
-        'P / Esc: Resume   •   R: Restart   •   M: Menu'
+        'P / Esc: Resume   •   R: Restart   •   L: Campaign   •   M: Menu'
       );
     } else if (game.state === GAME_STATES.LEVEL_COMPLETE) {
       const progress = game.objective?.getProgress?.();
       const summary = progress
         ? `Delivered ${progress.delivered} / ${progress.required} water parcels into the upper cisterns.`
         : 'All required water parcels delivered.';
+      const hasNext = game.campaign?.hasNextLevel?.(game.currentLevel);
+      const footer = hasNext
+        ? 'N / Enter: Next Level   •   R: Replay   •   L: Campaign   •   M: Menu'
+        : 'R: Replay   •   L: Campaign   •   M: Menu';
+      this.#drawOverlayModal(ctx, 'OBJECTIVE COMPLETE', summary, footer);
+    } else if (game.state === GAME_STATES.CAMPAIGN_COMPLETE) {
       this.#drawOverlayModal(
         ctx,
-        'OBJECTIVE COMPLETE',
-        summary,
-        'R / Enter: Replay   •   M: Menu'
+        'CAMPAIGN COMPLETE',
+        'All 10 coastal lighthouses restored and cisterns filled!',
+        'R: Replay Level 10   •   L / Enter: Campaign   •   M: Menu'
       );
     } else if (game.state === GAME_STATES.GAME_OVER) {
       this.#drawOverlayModal(
         ctx,
         'BEACON EXTINGUISHED',
         'Optical and pumping systems offline.',
-        'R: Retry   •   M: Menu'
+        'R: Retry   •   L: Campaign   •   M: Menu'
       );
     }
   }
@@ -102,10 +120,14 @@ export class Renderer {
       return;
     }
     const menuHover = game.state === GAME_STATES.MENU && game.isStartHovered;
+    const campaignHover =
+      game.state === GAME_STATES.CAMPAIGN_SELECT &&
+      Boolean(game.campaignUi?.hoveredTarget);
     const playHover =
       game.state === GAME_STATES.PLAYING &&
       (game.interaction?.hoveredId !== null || game.hoveredCrank !== null);
-    this.#canvas.style.cursor = menuHover || playHover ? 'pointer' : 'default';
+    this.#canvas.style.cursor =
+      menuHover || campaignHover || playHover ? 'pointer' : 'default';
   }
 
   #drawMenuScreen(ctx, game) {
@@ -185,6 +207,225 @@ export class Renderer {
       cx,
       462
     );
+  }
+
+  #drawCampaignSelectScreen(ctx, game) {
+    const campaign = game.campaign;
+    const ui = game.campaignUi ?? {
+      cursorLevel: 1,
+      hoveredTarget: null,
+      feedback: 'Select an unlocked lighthouse level to begin.',
+    };
+    const summaries = campaign?.getLevelSummaries?.() ?? [];
+    const completedCount = campaign?.completedCount ?? 0;
+
+    // Dimmed backdrop panel for readability
+    ctx.save();
+    ctx.fillStyle = 'rgba(5, 16, 26, 0.72)';
+    ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+
+    // Header
+    const backBtn = CAMPAIGN_LAYOUT.backButton;
+    const backHovered = ui.hoveredTarget === 'back';
+    ctx.fillStyle = backHovered ? '#215d68' : '#123440';
+    ctx.strokeStyle = backHovered ? PALETTE.brassBright : PALETTE.brassMid;
+    ctx.lineWidth = 1.5;
+    this.#roundRect(ctx, backBtn.x, backBtn.y, backBtn.width, backBtn.height, 4);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `bold 12px ${FONTS.ui}`;
+    ctx.fillStyle = PALETTE.textPrimary;
+    ctx.fillText(
+      '← MENU',
+      backBtn.x + backBtn.width / 2,
+      backBtn.y + backBtn.height / 2 + 0.5
+    );
+
+    ctx.font = `bold 24px ${FONTS.display}`;
+    ctx.fillStyle = PALETTE.textPrimary;
+    ctx.fillText('CAMPAIGN — TEN LIGHTHOUSES', CANVAS_WIDTH / 2, 34);
+
+    ctx.font = `bold 12px ${FONTS.mono}`;
+    ctx.fillStyle = PALETTE.brassBright;
+    ctx.textAlign = 'right';
+    ctx.fillText(
+      `${completedCount} / ${summaries.length || 10} COMPLETED`,
+      CANVAS_WIDTH - 36,
+      36
+    );
+
+    // 10 Level Cards (5x2 grid)
+    summaries.forEach((lvl, index) => {
+      const rect = getCampaignCardRect(index);
+      const isCursor = ui.cursorLevel === lvl.number;
+      const isHovered = ui.hoveredTarget === `level-${lvl.number}`;
+      const isLocked = !lvl.unlocked;
+      const isCompleted = lvl.completed;
+
+      ctx.save();
+      if (isLocked) {
+        ctx.fillStyle = 'rgba(8, 19, 29, 0.72)';
+        ctx.strokeStyle = isCursor
+          ? 'rgba(232, 193, 116, 0.55)'
+          : 'rgba(120, 148, 160, 0.35)';
+        ctx.setLineDash([4, 4]);
+      } else if (isCompleted) {
+        ctx.fillStyle = isHovered
+          ? 'rgba(26, 77, 88, 0.94)'
+          : 'rgba(16, 54, 64, 0.9)';
+        ctx.strokeStyle =
+          isCursor || isHovered ? PALETTE.brassBright : '#6ee7f5';
+      } else {
+        ctx.fillStyle = isHovered
+          ? 'rgba(28, 76, 86, 0.94)'
+          : PALETTE.panelBg;
+        ctx.strokeStyle =
+          isCursor || isHovered ? PALETTE.brassBright : PALETTE.brassMid;
+      }
+
+      ctx.lineWidth = isCursor ? 2.5 : 1.5;
+      this.#roundRect(ctx, rect.x, rect.y, rect.width, rect.height, 6);
+      ctx.fill();
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Level number & status pill
+      ctx.textAlign = 'left';
+      ctx.font = `bold 16px ${FONTS.mono}`;
+      ctx.fillStyle = isLocked
+        ? PALETTE.textMuted
+        : isCompleted
+          ? '#8ae4f2'
+          : PALETTE.brassBright;
+      ctx.fillText(String(lvl.number).padStart(2, '0'), rect.x + 12, rect.y + 22);
+
+      ctx.textAlign = 'right';
+      ctx.font = `bold 10px ${FONTS.mono}`;
+      ctx.fillStyle = isLocked
+        ? PALETTE.textMuted
+        : isCompleted
+          ? '#8ae4f2'
+          : PALETTE.brassBright;
+      const badge = isLocked
+        ? 'LOCKED'
+        : isCompleted
+          ? '✓ DONE'
+          : 'OPEN';
+      ctx.fillText(badge, rect.x + rect.width - 10, rect.y + 22);
+
+      // Level name
+      ctx.textAlign = 'left';
+      ctx.font = `bold 13px ${FONTS.ui}`;
+      ctx.fillStyle = isLocked ? PALETTE.textMuted : PALETTE.textPrimary;
+      this.#drawWrappedText(
+        ctx,
+        lvl.name,
+        rect.x + 12,
+        rect.y + 48,
+        rect.width - 24,
+        16,
+        2
+      );
+
+      // Difficulty
+      ctx.font = `11px ${FONTS.mono}`;
+      ctx.fillStyle = isLocked ? PALETTE.textMuted : PALETTE.brassBright;
+      ctx.fillText(lvl.difficulty, rect.x + 12, rect.y + 92);
+
+      // Short description
+      ctx.font = `11.5px ${FONTS.ui}`;
+      ctx.fillStyle = isLocked ? 'rgba(120, 148, 160, 0.7)' : PALETTE.textSecondary;
+      this.#drawWrappedText(
+        ctx,
+        lvl.description,
+        rect.x + 12,
+        rect.y + 116,
+        rect.width - 24,
+        15,
+        4
+      );
+
+      ctx.restore();
+    });
+
+    // Bottom footer bar & PLAY LEVEL button
+    ctx.fillStyle = PALETTE.panelBg;
+    ctx.strokeStyle = PALETTE.panelBorder;
+    ctx.lineWidth = 1.5;
+    this.#roundRect(ctx, 46, 526, 732, 54, 6);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.textAlign = 'left';
+    ctx.font = `12.5px ${FONTS.ui}`;
+    ctx.fillStyle = PALETTE.textPrimary;
+    ctx.fillText(ui.feedback, 62, 545);
+
+    ctx.font = `11px ${FONTS.mono}`;
+    ctx.fillStyle = PALETTE.textSecondary;
+    ctx.fillText(
+      'Arrows: Navigate   •   Enter / Space: Start Level   •   Esc / M: Menu',
+      62,
+      566
+    );
+
+    const playBtn = CAMPAIGN_LAYOUT.playButton;
+    const cursorSummary = summaries[ui.cursorLevel - 1];
+    const canPlay = Boolean(cursorSummary?.unlocked);
+    const playHovered = ui.hoveredTarget === 'play';
+
+    ctx.fillStyle = !canPlay
+      ? 'rgba(12, 27, 38, 0.7)'
+      : playHovered
+        ? '#215d68'
+        : '#143c47';
+    ctx.strokeStyle = !canPlay
+      ? 'rgba(120, 148, 160, 0.4)'
+      : playHovered
+        ? PALETTE.brassBright
+        : PALETTE.brassMid;
+    ctx.lineWidth = playHovered ? 2.5 : 2;
+    this.#roundRect(ctx, playBtn.x, playBtn.y, playBtn.width, playBtn.height, 6);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.textAlign = 'center';
+    ctx.font = `bold 13.5px ${FONTS.ui}`;
+    ctx.fillStyle = canPlay ? PALETTE.textPrimary : PALETTE.textMuted;
+    ctx.fillText(
+      canPlay ? 'PLAY LEVEL' : 'LOCKED',
+      playBtn.x + playBtn.width / 2,
+      playBtn.y + playBtn.height / 2 + 0.5
+    );
+
+    ctx.restore();
+  }
+
+  #drawWrappedText(ctx, text, x, y, maxWidth, lineHeight, maxLines) {
+    const words = String(text).split(' ');
+    let line = '';
+    let lineIndex = 0;
+
+    for (let i = 0; i < words.length; i++) {
+      const testLine = line ? `${line} ${words[i]}` : words[i];
+      if (ctx.measureText(testLine).width > maxWidth && line) {
+        if (lineIndex >= maxLines - 1) {
+          ctx.fillText(`${line}…`, x, y + lineIndex * lineHeight);
+          return;
+        }
+        ctx.fillText(line, x, y + lineIndex * lineHeight);
+        line = words[i];
+        lineIndex += 1;
+      } else {
+        line = testLine;
+      }
+    }
+    if (line && lineIndex < maxLines) {
+      ctx.fillText(line, x, y + lineIndex * lineHeight);
+    }
   }
 
   #drawPlayingPlaceholder(ctx, game) {

@@ -9,14 +9,20 @@ import {
 } from './config.js';
 
 export function getContextualInstructions(state, selectionKind = 'none') {
+  if (state === GAME_STATES.CAMPAIGN_SELECT) {
+    return 'Arrows: Navigate • Enter/Space: Play Unlocked • Esc/M: Menu';
+  }
+  if (state === GAME_STATES.CAMPAIGN_COMPLETE) {
+    return 'Campaign Complete — R: Replay Level 10 • L/Enter: Campaign • M: Menu';
+  }
   if (state === GAME_STATES.PAUSED) {
-    return 'Paused — P/Esc: Resume • R: Restart • M: Menu';
+    return 'Paused — P/Esc: Resume • R: Restart • L: Campaign • M: Menu';
   }
   if (state === GAME_STATES.LEVEL_COMPLETE) {
-    return 'Objective Complete — R/Enter: Replay • M: Menu';
+    return 'Level Complete — N/Enter: Next Level • R: Replay • L: Campaign • M: Menu';
   }
   if (state === GAME_STATES.GAME_OVER) {
-    return 'Beacon Extinguished — R: Retry • M: Menu';
+    return 'Beacon Extinguished — R: Retry • L: Campaign • M: Menu';
   }
   if (selectionKind === 'pump') {
     return 'Pump: Hold A/D or ←/→ to rotate • Space: Toggle • ↑/↓: Switch • C: Clear';
@@ -129,7 +135,12 @@ export function buildHudSnapshot(game) {
  */
 export class HudRenderer {
   render(ctx, game) {
-    if (!ctx || !game || game.state === GAME_STATES.MENU) {
+    if (
+      !ctx ||
+      !game ||
+      game.state === GAME_STATES.MENU ||
+      game.state === GAME_STATES.CAMPAIGN_SELECT
+    ) {
       return;
     }
 
