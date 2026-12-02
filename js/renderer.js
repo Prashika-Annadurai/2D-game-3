@@ -437,6 +437,7 @@ export class Renderer {
     this.#drawScrewPumps(ctx, game);
     this.#drawWaterParcels(ctx, game.waterManager?.getParcels?.() ?? []);
     this.#drawPrisms(ctx, game);
+    game.effects?.render?.(ctx);
     this.#hud.render(ctx, game);
   }
 

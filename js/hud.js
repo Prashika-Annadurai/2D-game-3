@@ -127,6 +127,7 @@ export function buildHudSnapshot(game) {
     cisterns,
     statusMessage: game.interactionStatus ?? '',
     instructions: getContextualInstructions(game.state, selection.kind),
+    isMuted: Boolean(game.audio?.isMuted),
   };
 }
 
@@ -243,7 +244,8 @@ export class HudRenderer {
     ctx.textAlign = 'right';
     ctx.font = `12px ${FONTS.ui}`;
     ctx.fillStyle = PALETTE.textSecondary;
-    ctx.fillText('R: Reset • P/Esc: Pause', CANVAS_WIDTH - 20, 24);
+    const muteTag = snap.isMuted ? 'V: Unmute' : 'V: Mute';
+    ctx.fillText(`${muteTag} • R: Reset • P: Pause`, CANVAS_WIDTH - 16, 24);
     ctx.restore();
   }
 

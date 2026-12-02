@@ -7,9 +7,11 @@ import {
   OPTICS_DEFAULTS,
   TOTAL_LEVELS,
 } from './config.js';
+import { AudioManager } from './audioManager.js';
 import { BeaconPrism, OpticalSystem } from './beaconPrism.js';
 import { CampaignManager, getCampaignCardRect } from './campaignManager.js';
 import { Cistern } from './cistern.js';
+import { EffectsManager } from './effectsManager.js';
 import { InteractionManager, hitTestBounds } from './interaction.js';
 import {
   getLevelById,
@@ -62,6 +64,10 @@ export class Game {
   #objective = new ObjectiveManager({ requiredDeliveries: 3 });
   #windManager = new WindManager();
   #tokenManager = new TokenManager();
+  #audio;
+  #effects = new EffectsManager();
+  #prevWindPhase = null;
+  #sparkCooldown = 0;
   #campaign;
   #campaignUi = {
     cursorLevel: 1,
@@ -74,7 +80,8 @@ export class Game {
   #hoveredCrank = null; // { targetId, direction: -1 | 1 } | null
   #interactionStatus = '';
 
-  constructor({ initialLevel = null, storage } = {}) {
+  constructor({ initialLevel = null, storage, audio } = {}) {
+    this.#audio = audio ?? new AudioManager();
     this.#campaign = new CampaignManager({ storage });
     const startLvl = initialLevel ?? this.#campaign.currentLevel ?? 1;
     this.#campaignUi.cursorLevel = startLvl;
@@ -147,6 +154,14 @@ export class Game {
 
   get campaign() {
     return this.#campaign;
+  }
+
+  get audio() {
+    return this.#audio;
+  }
+
+  get effects() {
+    return this.#effects;
   }
 
   get campaignUi() {
@@ -266,6 +281,9 @@ export class Game {
     this.#windManager.configure(config.wind);
     this.#windManager.setEnabled(config.wind.enabled !== false);
     this.#windManager.reset();
+    this.#prevWindPhase = this.#windManager.phase;
+    this.#effects.clear();
+    this.#sparkCooldown = 0;
 
     this.#tokenManager.clear();
     this.#tokenManager.setLedges(config.ledges);
@@ -292,11 +310,14 @@ export class Game {
   startCampaignLevel(levelNumber) {
     if (!this.#campaign.canSelectLevel(levelNumber)) {
       this.#campaignUi.feedback = `Level ${levelNumber} is locked. Complete Level ${levelNumber - 1} to unlock.`;
+      this.#audio.playSfx('uiSelect');
       return false;
     }
     this.#campaign.selectLevel(levelNumber);
     this.loadLevel(levelNumber);
     this.#isStartHovered = false;
+    this.#audio.resume();
+    this.#audio.startAmbience();
     this.setState(GAME_STATES.PLAYING);
     return true;
   }
@@ -329,6 +350,7 @@ export class Game {
       this.#activePrismId = null;
       this.#hoveredCrank = null;
       this.#interaction.update(null, []);
+      this.#audio.pause();
       this.setState(GAME_STATES.PAUSED);
       return true;
     }
@@ -337,6 +359,8 @@ export class Game {
 
   resume() {
     if (this.#state === GAME_STATES.PAUSED) {
+      this.#audio.resume();
+      this.#audio.startAmbience();
       this.setState(GAME_STATES.PLAYING);
       return true;
     }
@@ -367,6 +391,8 @@ export class Game {
     this.#objective.reset();
     this.#windManager.reset();
     this.#tokenManager.reset();
+    this.#effects.clear();
+    this.#audio.stopAmbience();
     this.setState(GAME_STATES.MENU);
   }
 
@@ -384,6 +410,8 @@ export class Game {
     this.#objective.reset();
     this.#windManager.reset();
     this.#tokenManager.reset();
+    this.#effects.clear();
+    this.#audio.destroy();
   }
 
   /**
@@ -483,6 +511,14 @@ export class Game {
     const clicks = input.consumeClicks();
     const keys = input.consumeKeys();
 
+    if (clicks.length > 0 || keys.length > 0) {
+      this.#audio.unlock();
+    }
+
+    if (hasAnyKey(keys, KEY_BINDINGS.MUTE_TOGGLE)) {
+      this.#audio.toggleMute();
+    }
+
     if (this.#state === GAME_STATES.MENU) {
       this.#isStartHovered =
         pointer.inside && isPointInRect(pointer, MENU_LAYOUT.startButton);
@@ -535,6 +571,7 @@ export class Game {
         if (lastEvt.type === 'select') {
           const item = this.#interaction.getObject(lastEvt.targetId);
           this.#interactionStatus = `Selected: ${item?.label ?? lastEvt.targetId}`;
+          this.#audio.playSfx('uiSelect');
         } else if (lastEvt.type === 'deselect') {
           this.#stopHoldRotation();
           this.#interactionStatus = 'Selection cleared.';
@@ -766,6 +803,7 @@ export class Game {
     if (hasAnyKey(keys, KEY_BINDINGS.TOGGLE_PUMP) && selectedPump) {
       if (selectedPump.enabled) {
         const running = selectedPump.toggleRotation(1);
+        this.#audio.playSfx(running ? 'pumpStart' : 'pumpStop');
         this.#interactionStatus = running
           ? `${selectedPump.label}: Continuous rotation ON`
           : `${selectedPump.label}: Stopped`;
@@ -805,8 +843,22 @@ export class Game {
   }
 
   #updateGameplay(dt) {
+    this.#effects.update(dt);
+    this.#sparkCooldown = Math.max(0, this.#sparkCooldown - dt);
+
+    let anyPumpRotating = false;
     for (const pump of this.#pumps) {
       pump.update(dt);
+      if (pump.isRotating) {
+        anyPumpRotating = true;
+        if (this.#sparkCooldown === 0) {
+          this.#effects.emitMechanicalSparks(pump.x, pump.y, 3);
+        }
+      }
+    }
+    if (anyPumpRotating && this.#sparkCooldown === 0) {
+      this.#sparkCooldown = 0.22;
+      this.#audio.playSfx('pumpRotate');
     }
 
     if (this.#activePrismId && this.#activePrismDirection !== 0) {
@@ -819,22 +871,45 @@ export class Game {
         }
         const deg = Math.round((prism.angle * 180) / Math.PI);
         this.#interactionStatus = `${prism.label}: Aligned ${deg}°`;
+        this.#audio.playSfx('prismRotate');
+        if (prism.isHit) {
+          this.#effects.emitPrismShimmer(prism.x, prism.y);
+        }
       }
     }
 
     this.#optics.traceBeam();
     this.#windManager.update(dt);
 
-    const tokenEvents = this.#tokenManager.update(
-      dt,
-      this.#windManager.getState()
-    );
+    const windState = this.#windManager.getState();
+    if (windState.phase !== this.#prevWindPhase) {
+      if (windState.phase === 'WARNING') {
+        this.#audio.playSfx('windWarning');
+      } else if (windState.phase === 'GUST') {
+        this.#audio.playSfx('windGust');
+      }
+      this.#prevWindPhase = windState.phase;
+    }
+
+    const tokenEvents = this.#tokenManager.update(dt, windState);
     for (const evt of tokenEvents) {
       const token = this.#tokenManager.getToken(evt.tokenId);
       if (evt.type === 'fell') {
         this.#interactionStatus = `${token?.label ?? evt.tokenId} blown off unguarded ledge!`;
+        this.#audio.playSfx('tokenFall');
+        if (token) {
+          this.#effects.emitTokenBurst(token.x + token.width / 2, 585);
+        }
       } else if (evt.type === 'respawn') {
         this.#interactionStatus = `${token?.label ?? evt.tokenId} respawned on ledge.`;
+        this.#audio.playSfx('tokenRespawn');
+        if (token) {
+          this.#effects.emitTokenBurst(
+            token.spawnX + token.width / 2,
+            token.spawnY + token.height / 2,
+            '#e8c174'
+          );
+        }
       }
     }
 
@@ -854,15 +929,26 @@ export class Game {
       const last = deliveries[deliveries.length - 1];
       const cistern = this.getCistern(last.cisternId);
       this.#interactionStatus = `Delivered to ${cistern?.name ?? last.cisternId} (${progress.delivered}/${progress.required})`;
+      this.#audio.playSfx('waterDelivery');
+      if (cistern) {
+        this.#effects.emitWaterSplash(
+          cistern.x + cistern.width / 2,
+          cistern.y + 4,
+          10
+        );
+      }
 
       if (completed) {
         this.#stopHoldRotation();
         this.#activePrismDirection = 0;
         this.#activePrismId = null;
         this.#campaign.completeLevel(this.#currentLevel);
+        this.#effects.emitCelebrationBurst();
         if (this.#currentLevel === TOTAL_LEVELS) {
+          this.#audio.playSfx('campaignComplete');
           this.setState(GAME_STATES.CAMPAIGN_COMPLETE);
         } else {
+          this.#audio.playSfx('levelComplete');
           this.setState(GAME_STATES.LEVEL_COMPLETE);
         }
       }
