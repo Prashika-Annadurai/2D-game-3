@@ -52,9 +52,12 @@ export class EnvironmentRenderer {
 
     this.#drawSky(ctx, phase);
     this.#drawDistantHeadlands(ctx);
+    this.#drawHorizonMist(ctx, phase);
     this.#drawOcean(ctx, phase);
     this.#drawCoastlineAndCliffs(ctx);
+    this.#drawBreakwaterFoam(ctx, phase);
     this.#drawLighthouseStructure(ctx, phase);
+    this.#drawBeaconLighting(ctx, phase);
     this.#drawMechanicalBayFoundation(ctx, showPlayfieldGuide);
     this.#drawBrassFrameCorners(ctx);
   }
@@ -92,26 +95,66 @@ export class EnvironmentRenderer {
     cliff.addColorStop(0.45, PALETTE.cliffMid);
     cliff.addColorStop(1, PALETTE.cliffDark);
 
+    const beaconBeam = ctx.createLinearGradient(0, 0, 820, 0);
+    beaconBeam.addColorStop(0, 'rgba(255, 240, 188, 0.28)');
+    beaconBeam.addColorStop(0.42, 'rgba(232, 193, 116, 0.11)');
+    beaconBeam.addColorStop(0.75, 'rgba(130, 225, 232, 0.05)');
+    beaconBeam.addColorStop(1, 'rgba(130, 225, 232, 0)');
+
+    const beaconHalo = ctx.createRadialGradient(
+      lh.baseX,
+      lh.lanternCenterY,
+      4,
+      lh.baseX,
+      lh.lanternCenterY,
+      86
+    );
+    beaconHalo.addColorStop(0, 'rgba(255, 243, 196, 0.55)');
+    beaconHalo.addColorStop(0.35, 'rgba(232, 193, 116, 0.18)');
+    beaconHalo.addColorStop(1, 'rgba(232, 193, 116, 0)');
+
+    const horizonMist = ctx.createLinearGradient(
+      0,
+      horizonY - 32,
+      0,
+      horizonY + 12
+    );
+    horizonMist.addColorStop(0, 'rgba(121, 178, 184, 0)');
+    horizonMist.addColorStop(0.65, 'rgba(121, 178, 184, 0.12)');
+    horizonMist.addColorStop(1, 'rgba(121, 178, 184, 0)');
+
     this.#cachedCtx = ctx;
-    this.#gradients = { sky, sea, tower, cliff };
+    this.#gradients = {
+      sky,
+      sea,
+      tower,
+      cliff,
+      beaconBeam,
+      beaconHalo,
+      horizonMist,
+    };
   }
 
-  #drawSky(ctx, _phase) {
+  #drawSky(ctx, phase) {
     ctx.save();
     ctx.fillStyle = this.#gradients.sky;
     ctx.fillRect(0, 0, CANVAS_WIDTH, ENVIRONMENT_LAYOUT.horizonY);
 
-    for (const [x, y, r] of STAR_POSITIONS) {
-      ctx.fillStyle = 'rgba(243, 234, 211, 0.42)';
+    for (let i = 0; i < STAR_POSITIONS.length; i++) {
+      const [x, y, r] = STAR_POSITIONS[i];
+      const twinkle = 0.28 + 0.2 * Math.sin(phase * 1.15 + i * 1.7);
+      ctx.fillStyle = `rgba(243, 234, 211, ${twinkle.toFixed(3)})`;
       ctx.beginPath();
       ctx.arc(x, y, r, 0, Math.PI * 2);
       ctx.fill();
     }
 
     ctx.fillStyle = 'rgba(24, 65, 82, 0.32)';
-    for (const cloud of CLOUD_BANKS) {
+    for (let i = 0; i < CLOUD_BANKS.length; i++) {
+      const cloud = CLOUD_BANKS[i];
+      const driftX = Math.sin(phase * 0.08 + i * 2.1) * 14;
       ctx.beginPath();
-      ctx.ellipse(cloud.x, cloud.y, cloud.rx, cloud.ry, 0, 0, Math.PI * 2);
+      ctx.ellipse(cloud.x + driftX, cloud.y, cloud.rx, cloud.ry, 0, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.restore();
@@ -144,7 +187,24 @@ export class EnvironmentRenderer {
     ctx.restore();
   }
 
-  #drawOcean(ctx, _phase) {
+  #drawHorizonMist(ctx, phase) {
+    const horizonY = ENVIRONMENT_LAYOUT.horizonY;
+    ctx.save();
+    ctx.fillStyle = this.#gradients.horizonMist;
+    ctx.fillRect(0, horizonY - 32, CANVAS_WIDTH, 44);
+
+    // Subtle drifting mist wisps
+    const offset = (phase * 10) % 240;
+    ctx.fillStyle = 'rgba(180, 203, 211, 0.06)';
+    for (let x = -120; x < CANVAS_WIDTH + 120; x += 240) {
+      ctx.beginPath();
+      ctx.ellipse(x + offset, horizonY - 6, 95, 9, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  #drawOcean(ctx, phase) {
     const horizonY = ENVIRONMENT_LAYOUT.horizonY;
     ctx.save();
 
@@ -159,14 +219,17 @@ export class EnvironmentRenderer {
     ctx.lineTo(CANVAS_WIDTH, horizonY + 0.5);
     ctx.stroke();
 
-    // Layered wave bands
+    // Layered animated wave bands
     ctx.lineWidth = 1.5;
-    for (const layer of WAVE_LAYERS) {
+    for (let i = 0; i < WAVE_LAYERS.length; i++) {
+      const layer = WAVE_LAYERS[i];
       ctx.strokeStyle = `rgba(121, 178, 184, ${layer.alpha})`;
       ctx.beginPath();
       for (let x = 0; x <= CANVAS_WIDTH; x += 20) {
         const y =
-          layer.baseY + Math.sin(x * layer.wavelength) * layer.amplitude;
+          layer.baseY +
+          Math.sin(x * layer.wavelength + phase * layer.speed + i) *
+            layer.amplitude;
         if (x === 0) {
           ctx.moveTo(x, y);
         } else {
@@ -225,6 +288,18 @@ export class EnvironmentRenderer {
     ctx.lineWidth = 1.5;
     ctx.strokeRect(102, 354, 80, 22);
 
+    ctx.restore();
+  }
+
+  #drawBreakwaterFoam(ctx, phase) {
+    const pulse = 0.25 + 0.14 * Math.sin(phase * 1.6);
+    ctx.save();
+    ctx.strokeStyle = `rgba(180, 224, 228, ${pulse.toFixed(3)})`;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(276, 444 + Math.sin(phase * 1.4) * 2);
+    ctx.quadraticCurveTo(318, 456, 356, 468 + Math.cos(phase * 1.2) * 2);
+    ctx.stroke();
     ctx.restore();
   }
 
@@ -295,6 +370,35 @@ export class EnvironmentRenderer {
     ctx.lineTo(lh.baseX, lh.topY - 58);
     ctx.stroke();
 
+    ctx.restore();
+  }
+
+  #drawBeaconLighting(ctx, phase) {
+    const lh = ENVIRONMENT_LAYOUT.lighthouse;
+    const beamAngle = -0.16 + Math.sin(phase * 0.42) * 0.085;
+    const haloPulse = 0.85 + 0.15 * Math.sin(phase * 1.4);
+
+    // Sweeping volumetric lighthouse beam
+    ctx.save();
+    ctx.translate(lh.baseX, lh.lanternCenterY);
+    ctx.rotate(beamAngle);
+    ctx.fillStyle = this.#gradients.beaconBeam;
+    ctx.beginPath();
+    ctx.moveTo(0, -10);
+    ctx.lineTo(820, -140);
+    ctx.lineTo(820, 140);
+    ctx.lineTo(0, 10);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    // Warm Fresnel lens radial halo
+    ctx.save();
+    ctx.globalAlpha = haloPulse;
+    ctx.fillStyle = this.#gradients.beaconHalo;
+    ctx.beginPath();
+    ctx.arc(lh.baseX, lh.lanternCenterY, 86, 0, Math.PI * 2);
+    ctx.fill();
     ctx.restore();
   }
 

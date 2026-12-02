@@ -202,43 +202,26 @@ export class Renderer {
     ctx.textAlign = 'right';
     ctx.fillText('P / Esc: Pause', CANVAS_WIDTH - 24, 24);
 
-    // Development placeholder card
-    const cardW = 580;
-    const cardH = 210;
-    const cardX = (CANVAS_WIDTH - cardW) / 2;
-    const cardY = (CANVAS_HEIGHT - cardH) / 2 + 10;
+    // Compact bottom status banner keeping the coastal machinery bay unobstructed
+    const bannerW = 590;
+    const bannerH = 44;
+    const bannerX = (CANVAS_WIDTH - bannerW) / 2;
+    const bannerY = CANVAS_HEIGHT - 64;
 
     ctx.fillStyle = PALETTE.panelBg;
     ctx.strokeStyle = PALETTE.panelBorder;
-    ctx.lineWidth = 2;
-    this.#roundRect(ctx, cardX, cardY, cardW, cardH, 8);
+    ctx.lineWidth = 1.5;
+    this.#roundRect(ctx, bannerX, bannerY, bannerW, bannerH, 6);
     ctx.fill();
     ctx.stroke();
 
     ctx.textAlign = 'center';
-    ctx.font = `bold 24px ${FONTS.display}`;
-    ctx.fillStyle = PALETTE.brassBright;
-    ctx.fillText('LIGHTHOUSE MACHINERY BAY — PHASE 01', CANVAS_WIDTH / 2, cardY + 52);
-
-    ctx.font = `16px ${FONTS.ui}`;
-    ctx.fillStyle = PALETTE.textPrimary;
-    ctx.fillText(
-      'Core canvas architecture, game loop, and input pipeline active.',
-      CANVAS_WIDTH / 2,
-      cardY + 98
-    );
-
-    ctx.font = `14px ${FONTS.ui}`;
+    ctx.font = `13px ${FONTS.ui}`;
     ctx.fillStyle = PALETTE.textSecondary;
     ctx.fillText(
-      'Archimedes screw-pumps, water parcels, prism optics, and wind hazards',
+      'Coastal Lighthouse Environment Ready — Screw-pumps, prisms, and tides arrive in Phase 03+',
       CANVAS_WIDTH / 2,
-      cardY + 132
-    );
-    ctx.fillText(
-      'will arrive in upcoming development phases.',
-      CANVAS_WIDTH / 2,
-      cardY + 156
+      bannerY + bannerH / 2 + 1
     );
   }
 
