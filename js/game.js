@@ -301,7 +301,9 @@ export class Game {
     }
     this.#objective.reset();
     this.#objective.setRequiredDeliveries(config.objective.requiredDeliveries);
+    this.#objective.setRequiredLitPrisms(config.objective.requiredLitPrisms ?? 0);
     this.#objective.setCisterns(this.#cisterns);
+    this.#objective.setPrisms(this.#optics.getPrisms());
 
     // 5. Wind & Tokens/Ledges
     this.#windManager.configure(config.wind);
@@ -998,8 +1000,12 @@ export class Game {
       this.#cisterns
     );
 
+    const prevCompleted = this.#objective.isCompleted;
+    const completed = this.#objective.syncFromCisterns(
+      this.#optics.getPrisms()
+    );
+
     if (deliveries.length > 0) {
-      const completed = this.#objective.syncFromCisterns();
       const progress = this.#objective.getProgress();
       const last = deliveries[deliveries.length - 1];
       const cistern = this.getCistern(last.cisternId);
@@ -1012,20 +1018,20 @@ export class Game {
           10
         );
       }
+    }
 
-      if (completed) {
-        this.#stopHoldRotation();
-        this.#activePrismDirection = 0;
-        this.#activePrismId = null;
-        this.#campaign.completeLevel(this.#currentLevel);
-        this.#effects.emitCelebrationBurst();
-        if (this.#currentLevel === TOTAL_LEVELS) {
-          this.#audio.playSfx('campaignComplete');
-          this.setState(GAME_STATES.CAMPAIGN_COMPLETE);
-        } else {
-          this.#audio.playSfx('levelComplete');
-          this.setState(GAME_STATES.LEVEL_COMPLETE);
-        }
+    if (completed && !prevCompleted) {
+      this.#stopHoldRotation();
+      this.#activePrismDirection = 0;
+      this.#activePrismId = null;
+      this.#campaign.completeLevel(this.#currentLevel);
+      this.#effects.emitCelebrationBurst();
+      if (this.#currentLevel === TOTAL_LEVELS) {
+        this.#audio.playSfx('campaignComplete');
+        this.setState(GAME_STATES.CAMPAIGN_COMPLETE);
+      } else {
+        this.#audio.playSfx('levelComplete');
+        this.setState(GAME_STATES.LEVEL_COMPLETE);
       }
     }
   }

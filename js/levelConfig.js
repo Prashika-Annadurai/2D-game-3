@@ -120,7 +120,7 @@ function createBaseCisterns(capWest = 3, capEast = 3) {
 }
 
 function buildLevel1() {
-  const pumps = createBasePumps();
+  const pumps = createBasePumps({ westSpeed: 3.8, eastSpeed: 3.8 });
   return {
     id: 'level-01',
     number: 1,
@@ -129,6 +129,7 @@ function buildLevel1() {
     difficulty: 'Introductory',
     objective: {
       requiredDeliveries: 3,
+      requiredLitPrisms: 0,
       description: 'Deliver 3 water parcels into the upper cisterns.',
     },
     pumps,
@@ -159,7 +160,7 @@ function buildLevel1() {
 }
 
 function buildLevel2() {
-  const pumps = createBasePumps({ westSpeed: 3.4, eastSpeed: 3.4 });
+  const pumps = createBasePumps({ westSpeed: 3.6, eastSpeed: 3.6 });
   return {
     id: 'level-02',
     number: 2,
@@ -168,6 +169,7 @@ function buildLevel2() {
     difficulty: 'Introductory',
     objective: {
       requiredDeliveries: 3,
+      requiredLitPrisms: 0,
       description: 'Deliver 3 water parcels while weathering frequent eastbound gusts.',
     },
     pumps,
@@ -198,7 +200,7 @@ function buildLevel2() {
 }
 
 function buildLevel3() {
-  const pumps = createBasePumps({ westSpeed: 2.6, eastSpeed: 4.8, tiltAngle: -0.5 });
+  const pumps = createBasePumps({ westSpeed: 2.6, eastSpeed: 4.4, tiltAngle: -0.5 });
   return {
     id: 'level-03',
     number: 3,
@@ -207,6 +209,7 @@ function buildLevel3() {
     difficulty: 'Standard',
     objective: {
       requiredDeliveries: 4,
+      requiredLitPrisms: 0,
       description: 'Deliver 4 water parcels using paired variable-speed screw-pumps.',
     },
     pumps,
@@ -237,7 +240,7 @@ function buildLevel3() {
 }
 
 function buildLevel4() {
-  const pumps = createBasePumps({ westSpeed: 3.8, eastSpeed: 3.8 });
+  const pumps = createBasePumps({ westSpeed: 3.5, eastSpeed: 3.5 });
   return {
     id: 'level-04',
     number: 4,
@@ -246,11 +249,12 @@ function buildLevel4() {
     difficulty: 'Standard',
     objective: {
       requiredDeliveries: 3,
-      description: 'Align the three-prism relay while delivering 3 water parcels.',
+      requiredLitPrisms: 3,
+      description: 'Align all 3 prisms (0°) and deliver 3 water parcels.',
     },
     pumps,
     prisms: [
-      { id: 'prism-alpha', label: 'PRISM ALPHA', x: 380, y: OPTICS_DEFAULTS.sourceY, angle: 0.0, enabled: true },
+      { id: 'prism-alpha', label: 'PRISM ALPHA', x: 380, y: OPTICS_DEFAULTS.sourceY, angle: 0.35, enabled: true },
       { id: 'prism-beta', label: 'PRISM BETA', x: 610, y: OPTICS_DEFAULTS.sourceY, angle: 0.48, enabled: true },
       { id: 'prism-gamma', label: 'PRISM GAMMA', x: 830, y: OPTICS_DEFAULTS.sourceY, angle: 1.35, enabled: true },
     ],
@@ -277,7 +281,7 @@ function buildLevel4() {
 }
 
 function buildLevel5() {
-  const pumps = createBasePumps({ westSpeed: 4.0, eastSpeed: 4.0 });
+  const pumps = createBasePumps({ westSpeed: 3.6, eastSpeed: 3.6 });
   return {
     id: 'level-05',
     number: 5,
@@ -286,6 +290,7 @@ function buildLevel5() {
     difficulty: 'Standard',
     objective: {
       requiredDeliveries: 5,
+      requiredLitPrisms: 0,
       description: 'Deliver 5 water parcels across the dual cisterns.',
     },
     pumps,
@@ -316,7 +321,7 @@ function buildLevel5() {
 }
 
 function buildLevel6() {
-  const pumps = createBasePumps({ westSpeed: 3.6, eastSpeed: 4.2 });
+  const pumps = createBasePumps({ westSpeed: 3.4, eastSpeed: 3.8 });
   return {
     id: 'level-06',
     number: 6,
@@ -325,11 +330,12 @@ function buildLevel6() {
     difficulty: 'Challenging',
     objective: {
       requiredDeliveries: 4,
-      description: 'Deliver 4 water parcels under westbound coastal gusts.',
+      requiredLitPrisms: 2,
+      description: 'Light both prisms and deliver 4 water parcels under westbound gusts.',
     },
     pumps,
     prisms: [
-      { id: 'prism-alpha', label: 'PRISM ALPHA', x: 425, y: OPTICS_DEFAULTS.sourceY, angle: 0.05, enabled: true },
+      { id: 'prism-alpha', label: 'PRISM ALPHA', x: 425, y: OPTICS_DEFAULTS.sourceY, angle: 0.4, enabled: true },
       { id: 'prism-beta', label: 'PRISM BETA', x: 745, y: OPTICS_DEFAULTS.sourceY, angle: 1.25, enabled: true },
     ],
     parcels: makeParcelsForPumps(pumps, [3, 3]),
@@ -355,7 +361,7 @@ function buildLevel6() {
 }
 
 function buildLevel7() {
-  const pumps = createBasePumps({ westSpeed: 3.8, eastSpeed: 3.8 });
+  const pumps = createBasePumps({ westSpeed: 3.4, eastSpeed: 3.4 });
   return {
     id: 'level-07',
     number: 7,
@@ -364,6 +370,7 @@ function buildLevel7() {
     difficulty: 'Challenging',
     objective: {
       requiredDeliveries: 4,
+      requiredLitPrisms: 0,
       description: 'Deliver 4 water parcels while monitoring 3 tokens on exposed ledges.',
     },
     pumps,
@@ -396,7 +403,7 @@ function buildLevel7() {
 }
 
 function buildLevel8() {
-  const pumps = createBasePumps({ westSpeed: 4.2, eastSpeed: 4.2 });
+  const pumps = createBasePumps({ westSpeed: 3.4, eastSpeed: 3.4 });
   return {
     id: 'level-08',
     number: 8,
@@ -405,11 +412,12 @@ function buildLevel8() {
     difficulty: 'Expert',
     objective: {
       requiredDeliveries: 6,
-      description: 'Fill both Cistern A (3) and Cistern B (3) for 6 total deliveries.',
+      requiredLitPrisms: 2,
+      description: 'Light both prisms and fill Cistern A (3) & Cistern B (3).',
     },
     pumps,
     prisms: [
-      { id: 'prism-alpha', label: 'PRISM ALPHA', x: 425, y: OPTICS_DEFAULTS.sourceY, angle: 0.18, enabled: true },
+      { id: 'prism-alpha', label: 'PRISM ALPHA', x: 425, y: OPTICS_DEFAULTS.sourceY, angle: 0.3, enabled: true },
       { id: 'prism-beta', label: 'PRISM BETA', x: 745, y: OPTICS_DEFAULTS.sourceY, angle: 0.72, enabled: true },
     ],
     parcels: makeParcelsForPumps(pumps, [3, 3]),
@@ -435,7 +443,7 @@ function buildLevel8() {
 }
 
 function buildLevel9() {
-  const pumps = createBasePumps({ westSpeed: 4.5, eastSpeed: 4.5, tiltAngle: -0.48 });
+  const pumps = createBasePumps({ westSpeed: 3.3, eastSpeed: 3.3, tiltAngle: -0.48 });
   return {
     id: 'level-09',
     number: 9,
@@ -444,11 +452,12 @@ function buildLevel9() {
     difficulty: 'Expert',
     objective: {
       requiredDeliveries: 6,
-      description: 'Deliver 6 water parcels across high-capacity cisterns under strong gusts.',
+      requiredLitPrisms: 3,
+      description: 'Relay beam through all 3 prisms and deliver 6 water parcels.',
     },
     pumps,
     prisms: [
-      { id: 'prism-alpha', label: 'PRISM ALPHA', x: 380, y: OPTICS_DEFAULTS.sourceY, angle: 0.0, enabled: true },
+      { id: 'prism-alpha', label: 'PRISM ALPHA', x: 380, y: OPTICS_DEFAULTS.sourceY, angle: 0.25, enabled: true },
       { id: 'prism-beta', label: 'PRISM BETA', x: 610, y: OPTICS_DEFAULTS.sourceY, angle: 0.35, enabled: true },
       { id: 'prism-gamma', label: 'PRISM GAMMA', x: 830, y: OPTICS_DEFAULTS.sourceY, angle: 1.4, enabled: true },
     ],
@@ -475,7 +484,7 @@ function buildLevel9() {
 }
 
 function buildLevel10() {
-  const pumps = createBasePumps({ westSpeed: 4.8, eastSpeed: 4.8, tiltAngle: -0.5 });
+  const pumps = createBasePumps({ westSpeed: 3.2, eastSpeed: 3.2, tiltAngle: -0.5 });
   return {
     id: 'level-10',
     number: 10,
@@ -484,11 +493,12 @@ function buildLevel10() {
     difficulty: 'Master',
     objective: {
       requiredDeliveries: 6,
-      description: 'Master all lighthouse systems to deliver 6 water parcels in gale winds.',
+      requiredLitPrisms: 3,
+      description: 'Align all 3 prisms and deliver 6 water parcels in gale winds.',
     },
     pumps,
     prisms: [
-      { id: 'prism-alpha', label: 'PRISM ALPHA', x: 380, y: OPTICS_DEFAULTS.sourceY, angle: 0.08, enabled: true },
+      { id: 'prism-alpha', label: 'PRISM ALPHA', x: 380, y: OPTICS_DEFAULTS.sourceY, angle: 0.32, enabled: true },
       { id: 'prism-beta', label: 'PRISM BETA', x: 610, y: OPTICS_DEFAULTS.sourceY, angle: 0.52, enabled: true },
       { id: 'prism-gamma', label: 'PRISM GAMMA', x: 830, y: OPTICS_DEFAULTS.sourceY, angle: 1.15, enabled: true },
     ],
@@ -632,6 +642,13 @@ export function validateLevelConfig(level, seenLevelIds = null) {
   // Prisms
   assertCondition(Array.isArray(level.prisms), levelId, 'prisms', 'must be an array');
   assertUniqueIds(level.prisms, levelId, 'prisms');
+  const reqLit = level.objective.requiredLitPrisms ?? 0;
+  assertCondition(
+    Number.isInteger(reqLit) && reqLit >= 0 && reqLit <= level.prisms.length,
+    levelId,
+    'objective.requiredLitPrisms',
+    `must be an integer between 0 and prisms.length (${level.prisms.length})`
+  );
   for (const pr of level.prisms) {
     assertInCanvas(pr.x, pr.y, levelId, `prisms.${pr.id}`);
     assertCondition(Number.isFinite(pr.angle), levelId, `prisms.${pr.id}.angle`, 'must be finite');
