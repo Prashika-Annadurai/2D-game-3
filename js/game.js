@@ -219,12 +219,20 @@ export class Game {
       throw new Error(`Invalid game state: ${String(nextState)}`);
     }
     if (nextState !== GAME_STATES.PLAYING && nextState !== GAME_STATES.PAUSED) {
+      this.#stopHoldRotation();
       this.#interaction.reset();
       this.#syncSelection();
       this.#hoveredCrank = null;
-      this.#holdRotatingPumpId = null;
       this.#activePrismDirection = 0;
       this.#activePrismId = null;
+      this.#showControlGuide = false;
+      if (
+        nextState === GAME_STATES.GAME_OVER ||
+        nextState === GAME_STATES.MENU ||
+        nextState === GAME_STATES.CAMPAIGN_SELECT
+      ) {
+        this.#audio.stopAmbience();
+      }
     }
     this.#state = nextState;
   }
@@ -370,6 +378,8 @@ export class Game {
   restartCurrent() {
     this.loadLevel(this.#currentLevel);
     this.#isStartHovered = false;
+    this.#audio.resume();
+    this.#audio.startAmbience();
     this.setState(GAME_STATES.PLAYING);
   }
 
@@ -928,7 +938,7 @@ export class Game {
       pump.update(dt);
       if (pump.isRotating) {
         anyPumpRotating = true;
-        if (this.#sparkCooldown === 0) {
+        if (this.#sparkCooldown === 0 && !this.#reducedMotion) {
           this.#effects.emitMechanicalSparks(pump.x, pump.y, 3);
         }
       }
