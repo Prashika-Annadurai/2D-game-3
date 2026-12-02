@@ -26,12 +26,20 @@ export const GAME_IDENTITY = Object.freeze({
 });
 
 export const PALETTE = Object.freeze({
-  skyTop: '#071521',
-  skyMid: '#0d2738',
-  skyHorizon: '#163f4c',
-  seaDeep: '#091f2c',
-  seaSurface: '#123d48',
+  skyTop: '#06121d',
+  skyMid: '#0d2638',
+  skyHorizon: '#194854',
+  duskGlow: '#325359',
+  seaDeep: '#071b27',
+  seaMid: '#0e303d',
+  seaSurface: '#154652',
   seaFoam: '#79b2b8',
+  cliffDark: '#0b1b26',
+  cliffMid: '#132a38',
+  cliffHighlight: '#213f4f',
+  stoneDark: '#1c323f',
+  stoneMid: '#2a4654',
+  stoneLight: '#3c5d6b',
   brassDark: '#69491f',
   brassMid: '#b58438',
   brassBright: '#e8c174',
@@ -45,6 +53,24 @@ export const PALETTE = Object.freeze({
   textMuted: '#7894a0',
   panelBg: 'rgba(8, 23, 34, 0.84)',
   panelBorder: '#b58438',
+});
+
+export const ENVIRONMENT_LAYOUT = Object.freeze({
+  horizonY: 408,
+  lighthouse: Object.freeze({
+    baseX: 142,
+    baseY: 368,
+    topY: 168,
+    lanternCenterY: 148,
+    baseHalfWidth: 30,
+    topHalfWidth: 19,
+  }),
+  playfieldBounds: Object.freeze({
+    x: 245,
+    y: 74,
+    width: 715,
+    height: 396,
+  }),
 });
 
 export const FONTS = Object.freeze({

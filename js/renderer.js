@@ -7,20 +7,7 @@ import {
   MENU_LAYOUT,
   PALETTE,
 } from './config.js';
-
-const STAR_POSITIONS = [
-  [110, 82, 1.4],
-  [215, 54, 1.1],
-  [340, 108, 1.6],
-  [470, 62, 1.2],
-  [615, 92, 1.5],
-  [745, 58, 1.3],
-  [880, 96, 1.7],
-  [930, 148, 1.1],
-  [165, 165, 1.2],
-  [410, 145, 1.0],
-  [690, 152, 1.3],
-];
+import { EnvironmentRenderer } from './environment.js';
 
 /**
  * Coordinates all Canvas 2D rendering while preserving the 1000x600 logical space.
@@ -28,10 +15,12 @@ const STAR_POSITIONS = [
 export class Renderer {
   #canvas;
   #ctx;
+  #environment;
 
   constructor(canvas) {
     this.#canvas = canvas;
     this.#ctx = canvas.getContext('2d');
+    this.#environment = new EnvironmentRenderer();
     this.syncLogicalResolution();
   }
 
@@ -59,10 +48,13 @@ export class Renderer {
 
     const ambientPhase =
       game.state === GAME_STATES.MENU ? game.menuTime : game.playTime;
+    const isMenu = game.state === GAME_STATES.MENU;
 
-    this.#drawCoastalBackdrop(ctx, ambientPhase);
+    this.#environment.render(ctx, ambientPhase, {
+      showPlayfieldGuide: !isMenu,
+    });
 
-    if (game.state === GAME_STATES.MENU) {
+    if (isMenu) {
       this.#drawMenuScreen(ctx, game);
       return;
     }
@@ -98,123 +90,6 @@ export class Renderer {
       game.state === GAME_STATES.MENU && game.isStartHovered
         ? 'pointer'
         : 'default';
-  }
-
-  #drawCoastalBackdrop(ctx, phase) {
-    const sky = ctx.createLinearGradient(0, 0, 0, 420);
-    sky.addColorStop(0, PALETTE.skyTop);
-    sky.addColorStop(0.65, PALETTE.skyMid);
-    sky.addColorStop(1, PALETTE.skyHorizon);
-    ctx.fillStyle = sky;
-    ctx.fillRect(0, 0, CANVAS_WIDTH, 420);
-
-    // Subtle stars
-    for (const [x, y, r] of STAR_POSITIONS) {
-      ctx.fillStyle = 'rgba(243, 234, 211, 0.45)';
-      ctx.beginPath();
-      ctx.arc(x, y, r, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // Subtle sweeping atmospheric beacon beam (purely scenic)
-    const beamAngle = -0.18 + Math.sin(phase * 0.45) * 0.08;
-    ctx.save();
-    ctx.translate(158, 198);
-    ctx.rotate(beamAngle);
-    const beamGrad = ctx.createLinearGradient(0, 0, 760, 0);
-    beamGrad.addColorStop(0, 'rgba(255, 236, 179, 0.24)');
-    beamGrad.addColorStop(0.55, 'rgba(130, 225, 232, 0.08)');
-    beamGrad.addColorStop(1, 'rgba(130, 225, 232, 0)');
-    ctx.fillStyle = beamGrad;
-    ctx.beginPath();
-    ctx.moveTo(0, -14);
-    ctx.lineTo(760, -135);
-    ctx.lineTo(760, 135);
-    ctx.lineTo(0, 14);
-    ctx.closePath();
-    ctx.fill();
-    ctx.restore();
-
-    // Distant headland and lighthouse silhouette
-    ctx.fillStyle = '#0b1e2b';
-    ctx.beginPath();
-    ctx.moveTo(0, 420);
-    ctx.lineTo(0, 355);
-    ctx.quadraticCurveTo(135, 325, 280, 385);
-    ctx.lineTo(340, 420);
-    ctx.closePath();
-    ctx.fill();
-
-    // Lighthouse tower silhouette
-    ctx.fillStyle = '#112c3c';
-    ctx.beginPath();
-    ctx.moveTo(140, 356);
-    ctx.lineTo(147, 215);
-    ctx.lineTo(169, 215);
-    ctx.lineTo(176, 356);
-    ctx.closePath();
-    ctx.fill();
-
-    // Lantern room & brass cap
-    ctx.fillStyle = PALETTE.brassDark;
-    ctx.fillRect(144, 188, 28, 27);
-    ctx.fillStyle = PALETTE.beaconCore;
-    ctx.fillRect(149, 193, 18, 16);
-    ctx.fillStyle = PALETTE.copper;
-    ctx.beginPath();
-    ctx.moveTo(141, 188);
-    ctx.lineTo(158, 172);
-    ctx.lineTo(175, 188);
-    ctx.closePath();
-    ctx.fill();
-
-    // Sea horizon and swells
-    const sea = ctx.createLinearGradient(0, 420, 0, CANVAS_HEIGHT);
-    sea.addColorStop(0, PALETTE.seaSurface);
-    sea.addColorStop(1, PALETTE.seaDeep);
-    ctx.fillStyle = sea;
-    ctx.fillRect(0, 420, CANVAS_WIDTH, CANVAS_HEIGHT - 420);
-
-    ctx.strokeStyle = 'rgba(121, 178, 184, 0.25)';
-    ctx.lineWidth = 1.5;
-    for (let row = 0; row < 4; row++) {
-      const baseY = 445 + row * 36;
-      ctx.beginPath();
-      for (let x = 0; x <= CANVAS_WIDTH; x += 25) {
-        const y = baseY + Math.sin(x * 0.015 + phase * 1.1 + row) * 3.5;
-        if (x === 0) {
-          ctx.moveTo(x, y);
-        } else {
-          ctx.lineTo(x, y);
-        }
-      }
-      ctx.stroke();
-    }
-
-    // Subtle brass corner brackets
-    this.#drawBrassFrameCorners(ctx);
-  }
-
-  #drawBrassFrameCorners(ctx) {
-    const pad = 14;
-    const len = 26;
-    ctx.strokeStyle = 'rgba(181, 132, 56, 0.55)';
-    ctx.lineWidth = 2;
-
-    const corners = [
-      [pad, pad, 1, 1],
-      [CANVAS_WIDTH - pad, pad, -1, 1],
-      [pad, CANVAS_HEIGHT - pad, 1, -1],
-      [CANVAS_WIDTH - pad, CANVAS_HEIGHT - pad, -1, -1],
-    ];
-
-    for (const [x, y, dx, dy] of corners) {
-      ctx.beginPath();
-      ctx.moveTo(x, y + dy * len);
-      ctx.lineTo(x, y);
-      ctx.lineTo(x + dx * len, y);
-      ctx.stroke();
-    }
   }
 
   #drawMenuScreen(ctx, game) {
