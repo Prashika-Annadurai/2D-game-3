@@ -43,21 +43,26 @@ export class EnvironmentRenderer {
   #cachedCtx = null;
   #gradients = null;
 
-  render(ctx, phase = 0, { showPlayfieldGuide = false } = {}) {
+  render(
+    ctx,
+    phase = 0,
+    { showPlayfieldGuide = false, reducedMotion = false } = {}
+  ) {
     if (!ctx) {
       return;
     }
 
+    const effectivePhase = reducedMotion ? 0 : phase;
     this.#ensureGradients(ctx);
 
-    this.#drawSky(ctx, phase);
+    this.#drawSky(ctx, effectivePhase);
     this.#drawDistantHeadlands(ctx);
-    this.#drawHorizonMist(ctx, phase);
-    this.#drawOcean(ctx, phase);
+    this.#drawHorizonMist(ctx, effectivePhase);
+    this.#drawOcean(ctx, effectivePhase);
     this.#drawCoastlineAndCliffs(ctx);
-    this.#drawBreakwaterFoam(ctx, phase);
-    this.#drawLighthouseStructure(ctx, phase);
-    this.#drawBeaconLighting(ctx, phase);
+    this.#drawBreakwaterFoam(ctx, effectivePhase);
+    this.#drawLighthouseStructure(ctx, effectivePhase);
+    this.#drawBeaconLighting(ctx, effectivePhase);
     this.#drawMechanicalBayFoundation(ctx, showPlayfieldGuide);
     this.#drawBrassFrameCorners(ctx);
   }

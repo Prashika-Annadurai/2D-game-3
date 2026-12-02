@@ -21,6 +21,7 @@ export class GameApp {
   #onResize;
   #onVisibilityChange;
   #onBeforeUnload;
+  #lastAnnouncedKey = '';
 
   constructor({
     canvas,
@@ -33,6 +34,9 @@ export class GameApp {
     this.#document = targetDocument;
 
     this.#game = new Game({ storage });
+    if (this.#window?.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) {
+      this.#game.setReducedMotion(true);
+    }
     this.#renderer = new Renderer(canvas);
     this.#input = new InputManager(canvas, targetWindow);
 
@@ -119,8 +123,22 @@ export class GameApp {
 
     this.#game.update(dt, this.#input);
     this.#renderer.render(this.#game);
+    this.#syncAccessibleStatus();
 
     this.#scheduleNextFrame();
+  }
+
+  #syncAccessibleStatus() {
+    const el = this.#document?.getElementById?.('sr-status');
+    if (!el) {
+      return;
+    }
+    const key = `${this.#game.state}:${this.#game.currentLevel}`;
+    if (key === this.#lastAnnouncedKey) {
+      return;
+    }
+    this.#lastAnnouncedKey = key;
+    el.textContent = `Beacon and Brine: ${this.#game.state}, Level ${this.#game.currentLevel} ${this.#game.currentLevelName}`;
   }
 
   #bindLifecycle() {

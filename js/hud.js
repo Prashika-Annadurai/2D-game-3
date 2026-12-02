@@ -4,6 +4,7 @@ import {
   FONTS,
   GAME_IDENTITY,
   GAME_STATES,
+  HUD_LAYOUT,
   PALETTE,
   WIND_PHASES,
 } from './config.js';
@@ -56,10 +57,10 @@ export function buildHudSnapshot(game) {
   let windLabel = 'CALM';
   let windColor = PALETTE.textSecondary;
   if (windState.phase === WIND_PHASES.WARNING) {
-    windLabel = `GUST ${arrow} ${windState.timeUntilGust.toFixed(1)}s`;
+    windLabel = `⚠ GUST ${arrow} ${windState.timeUntilGust.toFixed(1)}s`;
     windColor = '#f5c469';
   } else if (windState.phase === WIND_PHASES.GUST) {
-    windLabel = `GUST ${arrow} ACTIVE`;
+    windLabel = `» GUST ${arrow} ACTIVE`;
     windColor = '#8ae4f2';
   }
 
@@ -128,6 +129,8 @@ export function buildHudSnapshot(game) {
     statusMessage: game.interactionStatus ?? '',
     instructions: getContextualInstructions(game.state, selection.kind),
     isMuted: Boolean(game.audio?.isMuted),
+    hoveredHudButton: game.hoveredHudButton ?? null,
+    showControlGuide: Boolean(game.showControlGuide),
   };
 }
 
@@ -205,12 +208,12 @@ export class HudRenderer {
     this.#roundRect(ctx, barX, barY, barW, barH, 3);
     ctx.stroke();
 
-    // Wind status pill on right-center + controls hint on far right
-    const pillX = 648;
+    // Wind status pill on right-center + clickable Mute & Help buttons
+    const pillX = 636;
     const pillY = 10;
-    const pillW = 166;
+    const pillW = 176;
     const pillH = 28;
-    ctx.fillStyle = 'rgba(10, 28, 42, 0.92)';
+    ctx.fillStyle = 'rgba(10, 28, 42, 0.94)';
     ctx.strokeStyle =
       snap.wind.phase === WIND_PHASES.CALM
         ? 'rgba(181, 132, 56, 0.45)'
@@ -241,12 +244,41 @@ export class HudRenderer {
     ctx.fillStyle = snap.wind.color;
     ctx.fillText(snap.wind.label, pillX + pillW / 2, pillY + pillH / 2 + 0.5);
 
-    ctx.textAlign = 'right';
-    ctx.font = `12px ${FONTS.ui}`;
-    ctx.fillStyle = PALETTE.textSecondary;
-    const muteTag = snap.isMuted ? 'V: Unmute' : 'V: Mute';
-    ctx.fillText(`${muteTag} • R: Reset • P: Pause`, CANVAS_WIDTH - 16, 24);
+    this.#drawHudButton(
+      ctx,
+      HUD_LAYOUT.muteButton,
+      snap.isMuted ? '🔇 MUTED' : '🔊 MUTE',
+      snap.hoveredHudButton === 'mute',
+      snap.isMuted
+    );
+    this.#drawHudButton(
+      ctx,
+      HUD_LAYOUT.helpButton,
+      '? HELP',
+      snap.hoveredHudButton === 'help',
+      snap.showControlGuide
+    );
     ctx.restore();
+  }
+
+  #drawHudButton(ctx, rect, label, hovered, active) {
+    ctx.fillStyle = active
+      ? '#215d68'
+      : hovered
+        ? '#1a4d58'
+        : 'rgba(10, 28, 42, 0.92)';
+    ctx.strokeStyle =
+      hovered || active ? PALETTE.brassBright : 'rgba(181, 132, 56, 0.55)';
+    ctx.lineWidth = hovered || active ? 1.8 : 1.2;
+    this.#roundRect(ctx, rect.x, rect.y, rect.width, rect.height, 4);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `bold 11px ${FONTS.mono}`;
+    ctx.fillStyle = active ? PALETTE.brassBright : PALETTE.textPrimary;
+    ctx.fillText(label, rect.x + rect.width / 2, rect.y + rect.height / 2 + 0.5);
   }
 
   #drawLeftStatusPanel(ctx, snap) {

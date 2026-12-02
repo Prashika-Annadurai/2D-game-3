@@ -67,6 +67,7 @@ export class Renderer {
 
     this.#environment.render(ctx, ambientPhase, {
       showPlayfieldGuide: !isMenuLike,
+      reducedMotion: Boolean(game.reducedMotion),
     });
 
     if (game.state === GAME_STATES.MENU) {
@@ -80,6 +81,11 @@ export class Renderer {
     }
 
     this.#drawPlayingPlaceholder(ctx, game);
+
+    if (game.showControlGuide && game.state === GAME_STATES.PLAYING) {
+      this.#drawControlGuideModal(ctx);
+      return;
+    }
 
     if (game.state === GAME_STATES.PAUSED) {
       this.#drawOverlayModal(
@@ -125,7 +131,9 @@ export class Renderer {
       Boolean(game.campaignUi?.hoveredTarget);
     const playHover =
       game.state === GAME_STATES.PLAYING &&
-      (game.interaction?.hoveredId !== null || game.hoveredCrank !== null);
+      (game.interaction?.hoveredId !== null ||
+        game.hoveredCrank !== null ||
+        game.hoveredHudButton !== null);
     this.#canvas.style.cursor =
       menuHover || campaignHover || playHover ? 'pointer' : 'default';
   }
@@ -1171,6 +1179,57 @@ export class Renderer {
       ctx.fillStyle = PALETTE.brassBright;
       ctx.fillText(footerText, CANVAS_WIDTH / 2, y + 132);
     }
+    ctx.restore();
+  }
+
+  #drawControlGuideModal(ctx) {
+    ctx.save();
+    ctx.fillStyle = 'rgba(4, 12, 20, 0.78)';
+    ctx.fillRect(0, 48, CANVAS_WIDTH, CANVAS_HEIGHT - 48);
+
+    const w = 600;
+    const h = 300;
+    const x = (CANVAS_WIDTH - w) / 2;
+    const y = (CANVAS_HEIGHT - h) / 2 + 12;
+
+    ctx.fillStyle = 'rgba(7, 20, 32, 0.96)';
+    ctx.strokeStyle = PALETTE.brassBright;
+    ctx.lineWidth = 2;
+    this.#roundRect(ctx, x, y, w, h, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `bold 22px ${FONTS.display}`;
+    ctx.fillStyle = PALETTE.textPrimary;
+    ctx.fillText('CONTROLS & ACCESSIBILITY GUIDE', CANVAS_WIDTH / 2, y + 34);
+
+    const lines = [
+      ['Select Pump / Prism', 'Click object or press ↑ / ↓  (C / Backspace to clear)'],
+      ['Rotate Screw-Pump', 'Hold A / D or ← / →, Space to toggle, or CCW/CW buttons'],
+      ['Align Beacon Prism', 'Hold Q / E (or A / D when selected) or prism buttons'],
+      ['Wind & Tokens', 'Watch ⚠ GUST countdown; guarded ledges protect tokens'],
+      ['Audio & System', 'V or 🔊 MUTE: Mute • R: Restart • P / Esc: Pause • H: Close'],
+    ];
+
+    let rowY = y + 84;
+    for (const [label, desc] of lines) {
+      ctx.textAlign = 'left';
+      ctx.font = `bold 12.5px ${FONTS.mono}`;
+      ctx.fillStyle = PALETTE.brassBright;
+      ctx.fillText(label, x + 28, rowY);
+
+      ctx.font = `12.5px ${FONTS.ui}`;
+      ctx.fillStyle = PALETTE.textPrimary;
+      ctx.fillText(desc, x + 204, rowY);
+      rowY += 36;
+    }
+
+    ctx.textAlign = 'center';
+    ctx.font = `bold 12px ${FONTS.mono}`;
+    ctx.fillStyle = '#8ae4f2';
+    ctx.fillText('Press H, Esc, or click anywhere to close', CANVAS_WIDTH / 2, y + h - 24);
     ctx.restore();
   }
 
