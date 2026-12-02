@@ -76,6 +76,32 @@ export const CISTERN_DEFAULTS = Object.freeze({
   deliveryFlashDuration: 0.65,
 });
 
+export const WIND_PHASES = Object.freeze({
+  CALM: 'CALM',
+  WARNING: 'WARNING',
+  GUST: 'GUST',
+});
+
+export const WIND_DEFAULTS = Object.freeze({
+  direction: 1,
+  calmDuration: 3.5,
+  warningDuration: 1.5,
+  gustDuration: 2.5,
+  maxStrength: 180,
+  rampTime: 0.45,
+});
+
+export const TOKEN_DEFAULTS = Object.freeze({
+  defaultWidth: 24,
+  defaultHeight: 24,
+  defaultMass: 1.0,
+  defaultWindResistance: 1.0,
+  gravity: 480,
+  friction: 55,
+  fallOutY: 620,
+  respawnDelay: 1.8,
+});
+
 export const GAME_IDENTITY = Object.freeze({
   TITLE: 'BEACON & BRINE',
   SUBTITLE: 'Master the Lighthouse. Lift the Tides.',
