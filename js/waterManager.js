@@ -1,4 +1,8 @@
-import { WATER_PARCEL_STATES } from './config.js';
+import { WATER_DEFAULTS, WATER_PARCEL_STATES } from './config.js';
+
+function clamp(value, min, max) {
+  return Math.max(min, Math.min(max, value));
+}
 
 /**
  * Computes oriented geometry for a ScrewPump in logical Canvas coordinates.
@@ -25,7 +29,7 @@ export function getPumpTransportGeometry(pump) {
 }
 
 /**
- * Reusable manager for registering, tracking, resetting, and updating water parcels.
+ * Reusable manager for registering, tracking, colliding, and transporting water parcels.
  */
 export class WaterManager {
   #parcels = new Map();
@@ -71,19 +75,153 @@ export class WaterManager {
     }
   }
 
-  update(dt, _pumps = []) {
+  update(dt, pumps = []) {
     if (!Number.isFinite(dt) || dt <= 0) {
       return;
     }
+
+    const pumpEntries = pumps.map((pump) => ({
+      pump,
+      mech: pump.getMechanicalState(),
+      geom: getPumpTransportGeometry(pump),
+    }));
+    const pumpById = new Map(pumpEntries.map((entry) => [entry.pump.id, entry]));
 
     for (const parcel of this.#parcels.values()) {
       if (!parcel.active) {
         continue;
       }
-      if (parcel.pumpId === null && parcel.movementState === WATER_PARCEL_STATES.STATIONARY) {
-        parcel.setVelocity(0, 0);
+
+      if (parcel.pumpId !== null) {
+        this.#updateCapturedParcel(parcel, dt, pumpById);
+      } else {
+        this.#updateFreeParcel(parcel, dt, pumpEntries);
       }
+    }
+  }
+
+  #updateCapturedParcel(parcel, dt, pumpById) {
+    const entry = pumpById.get(parcel.pumpId);
+    if (!entry) {
+      parcel.release(WATER_PARCEL_STATES.STATIONARY);
+      parcel.setVelocity(0, 0);
+      return;
+    }
+
+    const { mech, geom, pump } = entry;
+    if (!mech.enabled || !mech.isRotating || mech.direction === 0) {
+      parcel.setVelocity(0, 0);
+      parcel.setMovementState(WATER_PARCEL_STATES.STATIONARY);
+      parcel.setPosition(
+        pump.x + geom.ux * parcel.localAlong,
+        pump.y + geom.uy * parcel.localAlong
+      );
+      return;
+    }
+
+    const rawAxialSpeed =
+      mech.angularVelocity * WATER_DEFAULTS.transportPitchFactor;
+    const axialSpeed = clamp(
+      rawAxialSpeed,
+      -WATER_DEFAULTS.maxTransportSpeed,
+      WATER_DEFAULTS.maxTransportSpeed
+    );
+    const nextAlong = parcel.localAlong + axialSpeed * dt;
+
+    // Discharged from upper exit
+    if (nextAlong >= geom.halfLength) {
+      const exitOffset = parcel.radius * 0.5;
+      parcel.setPosition(
+        geom.exitX + geom.ux * exitOffset,
+        geom.exitY + geom.uy * exitOffset
+      );
+      const exitSpeed = Math.max(24, axialSpeed * 0.55);
+      parcel.setVelocity(geom.ux * exitSpeed, geom.uy * exitSpeed);
+      parcel.release(WATER_PARCEL_STATES.DISCHARGED);
+      return;
+    }
+
+    // Returned out of lower intake via reverse rotation
+    if (nextAlong < -geom.halfLength) {
+      const outOffset = parcel.radius + 4;
+      parcel.setPosition(
+        geom.intakeX - geom.ux * outOffset,
+        geom.intakeY - geom.uy * outOffset
+      );
+      parcel.setVelocity(0, 0);
+      parcel.release(WATER_PARCEL_STATES.STATIONARY);
+      return;
+    }
+
+    // Smoothly transported along central shaft axis inside casing
+    parcel.setLocalAlong(nextAlong);
+    parcel.setPosition(
+      pump.x + geom.ux * nextAlong,
+      pump.y + geom.uy * nextAlong
+    );
+    parcel.setVelocity(geom.ux * axialSpeed, geom.uy * axialSpeed);
+    parcel.setMovementState(WATER_PARCEL_STATES.TRANSPORTING);
+  }
+
+  #updateFreeParcel(parcel, dt, pumpEntries) {
+    // Only non-discharged parcels in the intake zone can be captured
+    if (parcel.movementState !== WATER_PARCEL_STATES.DISCHARGED) {
+      for (const { pump, mech, geom } of pumpEntries) {
+        if (!mech.enabled || !mech.isRotating || mech.direction !== 1) {
+          continue;
+        }
+        const dx = parcel.x - geom.intakeX;
+        const dy = parcel.y - geom.intakeY;
+        const captureLimit = WATER_DEFAULTS.intakeCaptureRadius + parcel.radius;
+        if (dx * dx + dy * dy <= captureLimit * captureLimit) {
+          parcel.captureBy(pump.id, -geom.halfLength);
+          parcel.setPosition(geom.intakeX, geom.intakeY);
+          parcel.setVelocity(0, 0);
+          return;
+        }
+      }
+    }
+
+    if (parcel.movementState === WATER_PARCEL_STATES.DISCHARGED) {
+      parcel.setVelocity(
+        parcel.vx,
+        parcel.vy + WATER_DEFAULTS.dischargeGravity * dt
+      );
       parcel.update(dt);
+
+      if (parcel.y >= WATER_DEFAULTS.demoBasinY) {
+        parcel.setPosition(parcel.x, WATER_DEFAULTS.demoBasinY);
+        parcel.setVelocity(0, 0);
+        parcel.setMovementState(WATER_PARCEL_STATES.STATIONARY);
+      }
+    } else {
+      parcel.update(dt);
+    }
+
+    // Prevent free parcels from passing through pump outer casings
+    for (const { pump, geom } of pumpEntries) {
+      this.#resolveCasingCollision(parcel, pump, geom);
+    }
+  }
+
+  #resolveCasingCollision(parcel, pump, geom) {
+    const rx = parcel.x - pump.x;
+    const ry = parcel.y - pump.y;
+    const along = rx * geom.ux + ry * geom.uy;
+    const perp = rx * geom.nx + ry * geom.ny;
+    const minDist = pump.radius + parcel.radius;
+
+    if (
+      along > -geom.halfLength + 4 &&
+      along < geom.halfLength - 4 &&
+      Math.abs(perp) < minDist
+    ) {
+      const sign = perp >= 0 ? 1 : -1;
+      const push = minDist * sign;
+      parcel.setPosition(
+        pump.x + geom.ux * along + geom.nx * push,
+        pump.y + geom.uy * along + geom.ny * push
+      );
     }
   }
 }
