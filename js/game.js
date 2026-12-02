@@ -7,6 +7,8 @@ import {
 } from './config.js';
 import { InteractionManager, hitTestBounds } from './interaction.js';
 import { ScrewPump } from './screwPump.js';
+import { WaterManager, getPumpTransportGeometry } from './waterManager.js';
+import { WaterParcel } from './waterParcel.js';
 
 const VALID_STATES = new Set(Object.values(GAME_STATES));
 
@@ -66,6 +68,7 @@ export class Game {
   #interaction = new InteractionManager();
   #pumps = [];
   #pumpsById = new Map();
+  #waterManager = new WaterManager();
   #holdRotatingPumpId = null;
   #hoveredCrank = null; // { pumpId, direction: -1 | 1 } | null
   #interactionStatus =
@@ -73,6 +76,7 @@ export class Game {
 
   constructor() {
     this.#initDemoPumps();
+    this.#initDemoWaterParcels();
   }
 
   get state() {
@@ -107,6 +111,10 @@ export class Game {
     return [...this.#pumps];
   }
 
+  get waterManager() {
+    return this.#waterManager;
+  }
+
   get hoveredCrank() {
     return this.#hoveredCrank ? { ...this.#hoveredCrank } : null;
   }
@@ -137,6 +145,7 @@ export class Game {
     this.#playTime = 0;
     this.#isStartHovered = false;
     this.#resetPumps();
+    this.#waterManager.reset();
     this.#interaction.reset();
     this.#syncPumpSelection();
     this.#hoveredCrank = null;
@@ -181,6 +190,7 @@ export class Game {
     this.#hoveredCrank = null;
     this.#interaction.reset();
     this.#resetPumps();
+    this.#waterManager.reset();
     this.setState(GAME_STATES.MENU);
   }
 
@@ -190,6 +200,7 @@ export class Game {
     this.#hoveredCrank = null;
     this.#interaction.reset();
     this.#resetPumps();
+    this.#waterManager.reset();
   }
 
   /**
@@ -229,6 +240,27 @@ export class Game {
         bounds: pump.getBounds(),
         priority: 1,
         enabled: pump.enabled,
+      });
+    }
+  }
+
+  #initDemoWaterParcels() {
+    this.#waterManager.clear();
+    for (const pump of this.#pumps) {
+      const geom = getPumpTransportGeometry(pump);
+      const offsets = [
+        [-14, 10],
+        [4, 16],
+        [-28, 22],
+      ];
+      offsets.forEach(([ox, oy], index) => {
+        this.#waterManager.addParcel(
+          new WaterParcel({
+            id: `${pump.id}-parcel-${index + 1}`,
+            x: geom.intakeX + ox,
+            y: geom.intakeY + oy,
+          })
+        );
       });
     }
   }
@@ -447,5 +479,6 @@ export class Game {
     for (const pump of this.#pumps) {
       pump.update(dt);
     }
+    this.#waterManager.update(dt, this.#pumps);
   }
 }

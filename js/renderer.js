@@ -7,8 +7,11 @@ import {
   INTERACTION_STATES,
   MENU_LAYOUT,
   PALETTE,
+  WATER_DEFAULTS,
+  WATER_PARCEL_STATES,
 } from './config.js';
 import { EnvironmentRenderer } from './environment.js';
+import { getPumpTransportGeometry } from './waterManager.js';
 
 /**
  * Coordinates all Canvas 2D rendering while preserving the 1000x600 logical space.
@@ -204,7 +207,9 @@ export class Renderer {
     ctx.textAlign = 'right';
     ctx.fillText('P / Esc: Pause', CANVAS_WIDTH - 24, 24);
 
+    this.#drawPumpWaterPorts(ctx, game.pumps ?? []);
     this.#drawScrewPumps(ctx, game);
+    this.#drawWaterParcels(ctx, game.waterManager?.getParcels?.() ?? []);
 
     // Compact bottom status banner showing live interaction state and controls
     const bannerW = 720;
@@ -412,6 +417,104 @@ export class Renderer {
       hoveredCrank?.pumpId === pump.id && hoveredCrank?.direction === 1,
       pump.isRotating && pump.direction === 1
     );
+  }
+
+  #drawPumpWaterPorts(ctx, pumps) {
+    for (const pump of pumps) {
+      const geom = getPumpTransportGeometry(pump);
+      ctx.save();
+
+      // Lower intake basin ring
+      ctx.fillStyle = 'rgba(20, 96, 122, 0.25)';
+      ctx.strokeStyle = 'rgba(110, 231, 245, 0.42)';
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      ctx.arc(
+        geom.intakeX,
+        geom.intakeY,
+        WATER_DEFAULTS.intakeCaptureRadius,
+        0,
+        Math.PI * 2
+      );
+      ctx.fill();
+      ctx.stroke();
+
+      // Upper discharge spout ring
+      ctx.setLineDash([]);
+      ctx.fillStyle = 'rgba(181, 132, 56, 0.22)';
+      ctx.strokeStyle = 'rgba(232, 193, 116, 0.45)';
+      ctx.beginPath();
+      ctx.arc(geom.exitX, geom.exitY, 12, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.restore();
+    }
+  }
+
+  #drawWaterParcels(ctx, parcels) {
+    for (const parcel of parcels) {
+      if (!parcel.active) {
+        continue;
+      }
+
+      const isMoving =
+        parcel.movementState === WATER_PARCEL_STATES.TRANSPORTING ||
+        parcel.movementState === WATER_PARCEL_STATES.CAPTURED;
+      const isDischarged =
+        parcel.movementState === WATER_PARCEL_STATES.DISCHARGED;
+
+      ctx.save();
+
+      // Subtle motion tail when actively transported
+      if (isMoving && (parcel.vx !== 0 || parcel.vy !== 0)) {
+        const speed = Math.hypot(parcel.vx, parcel.vy) || 1;
+        const tx = parcel.x - (parcel.vx / speed) * 14;
+        const ty = parcel.y - (parcel.vy / speed) * 14;
+        ctx.strokeStyle = 'rgba(110, 231, 245, 0.45)';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(tx, ty);
+        ctx.lineTo(parcel.x, parcel.y);
+        ctx.stroke();
+      }
+
+      // Outer glow when captured/transporting
+      if (isMoving) {
+        ctx.fillStyle = 'rgba(110, 231, 245, 0.24)';
+        ctx.beginPath();
+        ctx.arc(parcel.x, parcel.y, parcel.radius + 4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Parcel body
+      ctx.fillStyle = isMoving
+        ? '#38cbe8'
+        : isDischarged
+          ? '#6ee7f5'
+          : '#2494b5';
+      ctx.strokeStyle = isMoving ? '#d8fbff' : '#8ae4f2';
+      ctx.lineWidth = isMoving ? 2 : 1.5;
+      ctx.beginPath();
+      ctx.arc(parcel.x, parcel.y, parcel.radius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Specular droplet highlight
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
+      ctx.beginPath();
+      ctx.arc(
+        parcel.x - parcel.radius * 0.32,
+        parcel.y - parcel.radius * 0.32,
+        Math.max(1.8, parcel.radius * 0.28),
+        0,
+        Math.PI * 2
+      );
+      ctx.fill();
+
+      ctx.restore();
+    }
   }
 
   #drawCrankButton(ctx, rect, label, enabled, hovered, active) {
