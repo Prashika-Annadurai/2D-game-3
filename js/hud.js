@@ -8,6 +8,25 @@ import {
   WIND_PHASES,
 } from './config.js';
 
+export function getContextualInstructions(state, selectionKind = 'none') {
+  if (state === GAME_STATES.PAUSED) {
+    return 'Paused — P/Esc: Resume • R: Restart • M: Menu';
+  }
+  if (state === GAME_STATES.LEVEL_COMPLETE) {
+    return 'Objective Complete — R/Enter: Replay • M: Menu';
+  }
+  if (state === GAME_STATES.GAME_OVER) {
+    return 'Beacon Extinguished — R: Retry • M: Menu';
+  }
+  if (selectionKind === 'pump') {
+    return 'Pump: Hold A/D or ←/→ to rotate • Space: Toggle • ↑/↓: Switch • C: Clear';
+  }
+  if (selectionKind === 'prism') {
+    return 'Prism: Hold Q/E or A/D to align beam • ↑/↓: Switch • C: Clear';
+  }
+  return 'Click a pump or prism (or ↑/↓) to select • R: Reset • P/Esc: Pause';
+}
+
 /**
  * Builds a live, zero-duplication HUD snapshot directly from Game's authoritative models.
  */
@@ -101,6 +120,7 @@ export function buildHudSnapshot(game) {
     selection,
     cisterns,
     statusMessage: game.interactionStatus ?? '',
+    instructions: getContextualInstructions(game.state, selection.kind),
   };
 }
 
@@ -186,6 +206,22 @@ export class HudRenderer {
     ctx.lineWidth = snap.wind.phase === WIND_PHASES.CALM ? 1 : 1.5;
     this.#roundRect(ctx, pillX, pillY, pillW, pillH, 4);
     ctx.fill();
+    if (snap.wind.intensity > 0) {
+      ctx.save();
+      this.#roundRect(ctx, pillX + 1, pillY + 1, pillW - 2, pillH - 2, 3);
+      ctx.clip();
+      ctx.fillStyle =
+        snap.wind.phase === WIND_PHASES.WARNING
+          ? 'rgba(245, 196, 105, 0.16)'
+          : 'rgba(138, 228, 242, 0.2)';
+      ctx.fillRect(
+        pillX + 1,
+        pillY + 1,
+        (pillW - 2) * snap.wind.intensity,
+        pillH - 2
+      );
+      ctx.restore();
+    }
     ctx.stroke();
 
     ctx.textAlign = 'center';
@@ -285,9 +321,9 @@ export class HudRenderer {
 
   #drawBottomStatusBar(ctx, snap) {
     const x = 248;
-    const y = CANVAS_HEIGHT - 60;
+    const y = CANVAS_HEIGHT - 64;
     const w = 736;
-    const h = 44;
+    const h = 48;
 
     ctx.save();
     ctx.fillStyle = PALETTE.panelBg;
@@ -301,7 +337,14 @@ export class HudRenderer {
     ctx.textBaseline = 'middle';
     ctx.font = `12.5px ${FONTS.ui}`;
     ctx.fillStyle = PALETTE.textPrimary;
-    ctx.fillText(snap.statusMessage, x + w / 2, y + h / 2 + 0.5);
+    ctx.fillText(snap.statusMessage, x + w / 2, y + 16);
+
+    ctx.font = `11.5px ${FONTS.mono}`;
+    ctx.fillStyle =
+      snap.selection.kind === 'none'
+        ? PALETTE.textSecondary
+        : PALETTE.brassBright;
+    ctx.fillText(snap.instructions, x + w / 2, y + 34);
     ctx.restore();
   }
 

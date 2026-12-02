@@ -73,19 +73,26 @@ export class Renderer {
       this.#drawOverlayModal(
         ctx,
         'PAUSED',
-        'Machinery halted. Press P or Esc to resume, or M for Menu.'
+        'Machinery and wind hazards halted.',
+        'P / Esc: Resume   •   R: Restart   •   M: Menu'
       );
     } else if (game.state === GAME_STATES.LEVEL_COMPLETE) {
       const progress = game.objective?.getProgress?.();
       const summary = progress
-        ? `Delivered ${progress.delivered} / ${progress.required} water parcels! Press R / Enter to replay, or M for Menu.`
-        : 'Objective complete! Press R / Enter to replay, or M for Menu.';
-      this.#drawOverlayModal(ctx, 'OBJECTIVE COMPLETE', summary);
+        ? `Delivered ${progress.delivered} / ${progress.required} water parcels into the upper cisterns.`
+        : 'All required water parcels delivered.';
+      this.#drawOverlayModal(
+        ctx,
+        'OBJECTIVE COMPLETE',
+        summary,
+        'R / Enter: Replay   •   M: Menu'
+      );
     } else if (game.state === GAME_STATES.GAME_OVER) {
       this.#drawOverlayModal(
         ctx,
         'BEACON EXTINGUISHED',
-        'Game over state ready. Press M to return to Menu.'
+        'Optical and pumping systems offline.',
+        'R: Retry   •   M: Menu'
       );
     }
   }
@@ -890,12 +897,13 @@ export class Renderer {
     }
   }
 
-  #drawOverlayModal(ctx, heading, bodyText) {
+  #drawOverlayModal(ctx, heading, bodyText, footerText = '') {
+    ctx.save();
     ctx.fillStyle = 'rgba(4, 12, 20, 0.68)';
-    ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+    ctx.fillRect(0, 48, CANVAS_WIDTH, CANVAS_HEIGHT - 48);
 
-    const w = 480;
-    const h = 156;
+    const w = 520;
+    const h = 168;
     const x = (CANVAS_WIDTH - w) / 2;
     const y = (CANVAS_HEIGHT - h) / 2;
 
@@ -910,11 +918,18 @@ export class Renderer {
     ctx.textBaseline = 'middle';
     ctx.font = `bold 28px ${FONTS.display}`;
     ctx.fillStyle = PALETTE.textPrimary;
-    ctx.fillText(heading, CANVAS_WIDTH / 2, y + 54);
+    ctx.fillText(heading, CANVAS_WIDTH / 2, y + 48);
 
     ctx.font = `15px ${FONTS.ui}`;
     ctx.fillStyle = PALETTE.textSecondary;
-    ctx.fillText(bodyText, CANVAS_WIDTH / 2, y + 104);
+    ctx.fillText(bodyText, CANVAS_WIDTH / 2, y + 92);
+
+    if (footerText) {
+      ctx.font = `bold 12.5px ${FONTS.mono}`;
+      ctx.fillStyle = PALETTE.brassBright;
+      ctx.fillText(footerText, CANVAS_WIDTH / 2, y + 132);
+    }
+    ctx.restore();
   }
 
   #roundRect(ctx, x, y, width, height, radius) {
