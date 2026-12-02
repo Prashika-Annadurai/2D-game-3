@@ -684,6 +684,38 @@ export function validateLevelConfig(level, seenLevelIds = null) {
     'total cistern capacity must be >= objective.requiredDeliveries'
   );
 
+  // Optional intermediate basins
+  if (level.intermediateBasins !== undefined) {
+    assertCondition(
+      Array.isArray(level.intermediateBasins),
+      levelId,
+      'intermediateBasins',
+      'must be an array when provided'
+    );
+    assertUniqueIds(level.intermediateBasins, levelId, 'intermediateBasins');
+    for (const b of level.intermediateBasins) {
+      assertInCanvas(b.x, b.y, levelId, `intermediateBasins.${b.id}`);
+      assertCondition(
+        Number.isFinite(b.width) && b.width > 0,
+        levelId,
+        `intermediateBasins.${b.id}.width`,
+        'must be > 0'
+      );
+      assertCondition(
+        Number.isFinite(b.height) && b.height > 0,
+        levelId,
+        `intermediateBasins.${b.id}.height`,
+        'must be > 0'
+      );
+      assertCondition(
+        Number.isInteger(b.capacity) && b.capacity >= 1,
+        levelId,
+        `intermediateBasins.${b.id}.capacity`,
+        'must be a positive integer'
+      );
+    }
+  }
+
   // Wind
   const w = level.wind;
   assertCondition(w && typeof w === 'object', levelId, 'wind', 'required wind configuration');

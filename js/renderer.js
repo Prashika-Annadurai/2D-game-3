@@ -441,6 +441,7 @@ export class Renderer {
     this.#drawWindStreaks(ctx, game.windManager?.getState?.(), game.playTime);
     this.#drawLedgesAndTokens(ctx, game.tokenManager);
     this.#drawPumpWaterPorts(ctx, game.pumps ?? []);
+    this.#drawIntermediateBasins(ctx, game.basins ?? [], game.pumps ?? []);
     this.#drawCisterns(ctx, game.cisterns ?? []);
     this.#drawScrewPumps(ctx, game);
     this.#drawWaterParcels(ctx, game.waterManager?.getParcels?.() ?? []);
@@ -930,6 +931,99 @@ export class Renderer {
     ctx.fillStyle = active ? PALETTE.beaconCore : PALETTE.textPrimary;
     ctx.fillText(label, rect.x + rect.width / 2, rect.y + rect.height / 2 + 0.5);
     ctx.restore();
+  }
+
+  #drawIntermediateBasins(ctx, basins, pumps) {
+    if (!basins || basins.length === 0) {
+      return;
+    }
+
+    for (const basin of basins) {
+      const st = basin.getState();
+      const { x, y, width, height, fillRatio, isEmpty, isFull, enabled, flashTimer } = st;
+      const flashing = flashTimer > 0;
+
+      ctx.save();
+      if (!enabled) {
+        ctx.globalAlpha = 0.5;
+      }
+
+      // Link indicator to any connected downstream pump intake
+      for (const pump of pumps) {
+        const geom = getPumpTransportGeometry(pump);
+        if (basin.isPumpConnected(geom)) {
+          ctx.save();
+          ctx.setLineDash([4, 4]);
+          ctx.strokeStyle = 'rgba(110, 231, 245, 0.45)';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.moveTo(x + width, y + height / 2);
+          ctx.lineTo(geom.intakeX, geom.intakeY);
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+
+      // Top receiving mouth
+      const inlet = basin.getIntakeRegion();
+      ctx.strokeStyle = flashing ? '#d8fbff' : 'rgba(110, 231, 245, 0.5)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(inlet.x, y - 6);
+      ctx.lineTo(x + 3, y + 2);
+      ctx.lineTo(x + width - 3, y + 2);
+      ctx.lineTo(inlet.x + inlet.width, y - 6);
+      ctx.stroke();
+
+      // Basin tank body
+      ctx.fillStyle = 'rgba(8, 26, 38, 0.9)';
+      this.#roundRect(ctx, x, y, width, height, 5);
+      ctx.fill();
+
+      // Rising water fill level
+      if (fillRatio > 0) {
+        ctx.save();
+        this.#roundRect(ctx, x + 3, y + 3, width - 6, height - 6, 3);
+        ctx.clip();
+        const waterH = (height - 6) * fillRatio;
+        const waterY = y + height - 3 - waterH;
+        ctx.fillStyle = flashing ? '#38cbe8' : '#1b7a96';
+        ctx.fillRect(x + 3, waterY, width - 6, waterH);
+        ctx.fillStyle = 'rgba(196, 250, 255, 0.5)';
+        ctx.fillRect(x + 3, waterY, width - 6, 2.5);
+        ctx.restore();
+      }
+
+      // Outer border
+      ctx.strokeStyle = flashing
+        ? '#8ae4f2'
+        : isFull
+          ? PALETTE.brassBright
+          : PALETTE.brassMid;
+      ctx.lineWidth = flashing || isFull ? 2 : 1.5;
+      this.#roundRect(ctx, x, y, width, height, 5);
+      ctx.stroke();
+
+      // Capacity text & status
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = `bold 12px ${FONTS.mono}`;
+      ctx.fillStyle = PALETTE.textPrimary;
+      ctx.fillText(`${st.storedCount}/${st.capacity}`, x + width / 2, y + height / 2);
+
+      const statusTag = !enabled
+        ? 'DISABLED'
+        : isFull
+          ? 'FULL'
+          : isEmpty
+            ? 'EMPTY'
+            : 'BASIN';
+      ctx.font = `10px ${FONTS.mono}`;
+      ctx.fillStyle = isFull ? PALETTE.brassBright : PALETTE.textSecondary;
+      ctx.fillText(statusTag, x + width / 2, y + height + 11);
+
+      ctx.restore();
+    }
   }
 
   #drawCisterns(ctx, cisterns) {

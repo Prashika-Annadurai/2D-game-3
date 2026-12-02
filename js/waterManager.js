@@ -96,6 +96,11 @@ export class WaterManager {
     const driftFactor = Number.isFinite(options.windDriftFactor)
       ? Math.max(0, options.windDriftFactor)
       : this.#windDriftFactor;
+    const basins = Array.isArray(options.basins) ? options.basins : [];
+
+    for (const basin of basins) {
+      basin.update(dt);
+    }
 
     const pumpEntries = pumps.map((pump) => ({
       pump,
@@ -125,6 +130,24 @@ export class WaterManager {
             });
             break;
           }
+        }
+      }
+
+      if (parcel.active && basins.length > 0) {
+        for (const basin of basins) {
+          if (basin.acceptParcel(parcel, { requireIntake: true })) {
+            break;
+          }
+        }
+      }
+    }
+
+    // Supply stored water from intermediate basins into connected downstream pumps
+    for (const basin of basins) {
+      for (const { pump, geom } of pumpEntries) {
+        if (basin.canSupplyPump(pump, geom)) {
+          basin.supplyParcelToPump(pump, geom, (id) => this.getParcel(id));
+          break;
         }
       }
     }

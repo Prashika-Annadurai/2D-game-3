@@ -106,6 +106,16 @@ export const CISTERN_DEFAULTS = Object.freeze({
   deliveryFlashDuration: 0.65,
 });
 
+export const BASIN_DEFAULTS = Object.freeze({
+  defaultWidth: 76,
+  defaultHeight: 48,
+  defaultCapacity: 3,
+  intakePaddingX: 6,
+  intakeHeight: 28,
+  supplyCooldown: 0.45,
+  flashDuration: 0.45,
+});
+
 export const WIND_PHASES = Object.freeze({
   CALM: 'CALM',
   WARNING: 'WARNING',

@@ -15,6 +15,7 @@ import { CampaignManager, getCampaignCardRect } from './campaignManager.js';
 import { Cistern } from './cistern.js';
 import { EffectsManager } from './effectsManager.js';
 import { InteractionManager, hitTestBounds } from './interaction.js';
+import { IntermediateBasin } from './intermediateBasin.js';
 import {
   getLevelById,
   getLevelByNumber,
@@ -63,6 +64,8 @@ export class Game {
   #optics = new OpticalSystem();
   #cisterns = [];
   #cisternsById = new Map();
+  #basins = [];
+  #basinsById = new Map();
   #objective = new ObjectiveManager({ requiredDeliveries: 3 });
   #windManager = new WindManager();
   #tokenManager = new TokenManager();
@@ -145,6 +148,10 @@ export class Game {
     return [...this.#cisterns];
   }
 
+  get basins() {
+    return [...this.#basins];
+  }
+
   get objective() {
     return this.#objective;
   }
@@ -213,6 +220,10 @@ export class Game {
 
   getCistern(id) {
     return this.#cisternsById.get(id) ?? null;
+  }
+
+  getBasin(id) {
+    return this.#basinsById.get(id) ?? null;
   }
 
   setState(nextState) {
@@ -303,13 +314,21 @@ export class Game {
       this.#waterManager.addParcel(new WaterParcel(parcelCfg));
     }
 
-    // 4. Cisterns & Objective
+    // 4. Cisterns, Intermediate Basins & Objective
     this.#cisterns = [];
     this.#cisternsById.clear();
     for (const cisternCfg of config.cisterns) {
       const cistern = new Cistern(cisternCfg);
       this.#cisterns.push(cistern);
       this.#cisternsById.set(cistern.id, cistern);
+    }
+
+    this.#basins = [];
+    this.#basinsById.clear();
+    for (const basinCfg of config.intermediateBasins ?? []) {
+      const basin = new IntermediateBasin(basinCfg);
+      this.#basins.push(basin);
+      this.#basinsById.set(basin.id, basin);
     }
     this.#objective.reset();
     this.#objective.setRequiredDeliveries(config.objective.requiredDeliveries);
@@ -432,6 +451,7 @@ export class Game {
     this.#waterManager.reset();
     this.#optics.reset();
     this.#resetCisterns();
+    this.#resetBasins();
     this.#objective.reset();
     this.#windManager.reset();
     this.#tokenManager.reset();
@@ -451,6 +471,7 @@ export class Game {
     this.#waterManager.reset();
     this.#optics.reset();
     this.#resetCisterns();
+    this.#resetBasins();
     this.#objective.reset();
     this.#windManager.reset();
     this.#tokenManager.reset();
@@ -496,6 +517,12 @@ export class Game {
   #resetCisterns() {
     for (const cistern of this.#cisterns) {
       cistern.reset();
+    }
+  }
+
+  #resetBasins() {
+    for (const basin of this.#basins) {
+      basin.reset();
     }
   }
 
@@ -1012,7 +1039,8 @@ export class Game {
       dt,
       this.#pumps,
       this.#cisterns,
-      windState
+      windState,
+      { basins: this.#basins }
     );
 
     const prevCompleted = this.#objective.isCompleted;
