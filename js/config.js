@@ -35,8 +35,19 @@ export const KEY_BINDINGS = Object.freeze({
   TOGGLE_PUMP: Object.freeze(['Space']),
   SELECT_PREV_PUMP: Object.freeze(['ArrowUp', 'BracketLeft']),
   SELECT_NEXT_PUMP: Object.freeze(['ArrowDown', 'BracketRight']),
+  PRISM_ROTATE_CCW: Object.freeze(['KeyQ']),
+  PRISM_ROTATE_CW: Object.freeze(['KeyE']),
   CONFIRM_SELECTION: Object.freeze(['Enter']),
   CLEAR_SELECTION: Object.freeze(['KeyC', 'Backspace']),
+});
+
+export const OPTICS_DEFAULTS = Object.freeze({
+  sourceX: ENVIRONMENT_LAYOUT.lighthouse.baseX,
+  sourceY: ENVIRONMENT_LAYOUT.lighthouse.lanternCenterY,
+  defaultBeamAngle: 0,
+  prismRadius: 26,
+  rotationSpeed: 1.8,
+  maxBounces: 6,
 });
 
 export const PUMP_DEFAULTS = Object.freeze({
