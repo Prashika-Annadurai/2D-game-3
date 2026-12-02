@@ -12,6 +12,7 @@ import {
   WIND_PHASES,
 } from './config.js';
 import { EnvironmentRenderer } from './environment.js';
+import { HudRenderer } from './hud.js';
 import { getPumpTransportGeometry } from './waterManager.js';
 
 /**
@@ -21,11 +22,13 @@ export class Renderer {
   #canvas;
   #ctx;
   #environment;
+  #hud;
 
   constructor(canvas) {
     this.#canvas = canvas;
     this.#ctx = canvas.getContext('2d');
     this.#environment = new EnvironmentRenderer();
+    this.#hud = new HudRenderer();
     this.syncLogicalResolution();
   }
 
@@ -178,57 +181,6 @@ export class Renderer {
   }
 
   #drawPlayingPlaceholder(ctx, game) {
-    // Top status bar
-    ctx.fillStyle = 'rgba(7, 21, 33, 0.88)';
-    ctx.fillRect(0, 0, CANVAS_WIDTH, 48);
-    ctx.strokeStyle = 'rgba(181, 132, 56, 0.55)';
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.moveTo(0, 48);
-    ctx.lineTo(CANVAS_WIDTH, 48);
-    ctx.stroke();
-
-    ctx.font = `bold 15px ${FONTS.ui}`;
-    ctx.fillStyle = PALETTE.brassBright;
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(GAME_IDENTITY.TITLE, 24, 24);
-
-    // Wind condition HUD indicator
-    const windState = game.windManager?.getState?.();
-    if (windState) {
-      const arrow = windState.direction === 1 ? '→' : '←';
-      let windText = 'WIND: CALM';
-      let windColor = PALETTE.textSecondary;
-      if (windState.phase === WIND_PHASES.WARNING) {
-        windText = `GUST ${arrow} IN ${windState.timeUntilGust.toFixed(1)}s`;
-        windColor = '#f5c469';
-      } else if (windState.phase === WIND_PHASES.GUST) {
-        windText = `GUST ${arrow} ACTIVE`;
-        windColor = '#8ae4f2';
-      }
-      ctx.font = `bold 12px ${FONTS.mono}`;
-      ctx.fillStyle = windColor;
-      ctx.fillText(windText, 178, 24);
-    }
-
-    const progress = game.objective?.getProgress?.();
-    const objectiveText = progress ? progress.label : 'DELIVER WATER: 0 / 3';
-
-    ctx.font = `14px ${FONTS.mono}`;
-    ctx.fillStyle = progress?.completed ? '#8ae4f2' : PALETTE.textPrimary;
-    ctx.textAlign = 'center';
-    ctx.fillText(
-      `LEVEL ${game.currentLevel} / ${game.totalLevels}   |   ${objectiveText}   |   TIME ${game.playTime.toFixed(1)}s`,
-      CANVAS_WIDTH / 2,
-      24
-    );
-
-    ctx.font = `13px ${FONTS.ui}`;
-    ctx.fillStyle = PALETTE.textSecondary;
-    ctx.textAlign = 'right';
-    ctx.fillText('R: Reset • P/Esc: Pause', CANVAS_WIDTH - 24, 24);
-
     this.#drawOpticalBeam(ctx, game.optics);
     this.#drawWindStreaks(ctx, game.windManager?.getState?.(), game.playTime);
     this.#drawLedgesAndTokens(ctx, game.tokenManager);
@@ -237,28 +189,7 @@ export class Renderer {
     this.#drawScrewPumps(ctx, game);
     this.#drawWaterParcels(ctx, game.waterManager?.getParcels?.() ?? []);
     this.#drawPrisms(ctx, game);
-
-    // Compact bottom status banner showing live interaction state and controls
-    const bannerW = 720;
-    const bannerH = 44;
-    const bannerX = (CANVAS_WIDTH - bannerW) / 2;
-    const bannerY = CANVAS_HEIGHT - 64;
-
-    ctx.fillStyle = PALETTE.panelBg;
-    ctx.strokeStyle = PALETTE.panelBorder;
-    ctx.lineWidth = 1.5;
-    this.#roundRect(ctx, bannerX, bannerY, bannerW, bannerH, 6);
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.textAlign = 'center';
-    ctx.font = `12px ${FONTS.ui}`;
-    ctx.fillStyle = PALETTE.textPrimary;
-    ctx.fillText(
-      `${game.interactionStatus}   |   ↑/↓: Select • A/D: Rotate • Q/E: Prism • Space: Toggle Pump`,
-      CANVAS_WIDTH / 2,
-      bannerY + bannerH / 2 + 1
-    );
+    this.#hud.render(ctx, game);
   }
 
   #drawOpticalBeam(ctx, optics) {
