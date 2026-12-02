@@ -4,6 +4,7 @@ import {
   FONTS,
   GAME_IDENTITY,
   GAME_STATES,
+  INTERACTION_STATES,
   MENU_LAYOUT,
   PALETTE,
 } from './config.js';
@@ -86,10 +87,11 @@ export class Renderer {
     if (!this.#canvas || !this.#canvas.style) {
       return;
     }
-    this.#canvas.style.cursor =
-      game.state === GAME_STATES.MENU && game.isStartHovered
-        ? 'pointer'
-        : 'default';
+    const menuHover = game.state === GAME_STATES.MENU && game.isStartHovered;
+    const playHover =
+      game.state === GAME_STATES.PLAYING &&
+      game.interaction?.hoveredId !== null;
+    this.#canvas.style.cursor = menuHover || playHover ? 'pointer' : 'default';
   }
 
   #drawMenuScreen(ctx, game) {
@@ -202,8 +204,10 @@ export class Renderer {
     ctx.textAlign = 'right';
     ctx.fillText('P / Esc: Pause', CANVAS_WIDTH - 24, 24);
 
-    // Compact bottom status banner keeping the coastal machinery bay unobstructed
-    const bannerW = 590;
+    this.#drawInteractionDemo(ctx, game);
+
+    // Compact bottom status banner showing live interaction state and controls
+    const bannerW = 680;
     const bannerH = 44;
     const bannerX = (CANVAS_WIDTH - bannerW) / 2;
     const bannerY = CANVAS_HEIGHT - 64;
@@ -217,12 +221,82 @@ export class Renderer {
 
     ctx.textAlign = 'center';
     ctx.font = `13px ${FONTS.ui}`;
-    ctx.fillStyle = PALETTE.textSecondary;
+    ctx.fillStyle = PALETTE.textPrimary;
     ctx.fillText(
-      'Coastal Lighthouse Environment Ready — Screw-pumps, prisms, and tides arrive in Phase 03+',
+      `${game.interactionStatus}   |   Arrows: Nav • Enter/Space: Confirm • C: Clear`,
       CANVAS_WIDTH / 2,
       bannerY + bannerH / 2 + 1
     );
+  }
+
+  #drawInteractionDemo(ctx, game) {
+    const items = game.interaction?.getInteractables?.() ?? [];
+    for (const item of items) {
+      const state = game.interaction.getObjectState(item.id);
+      const { x, y, width, height } = item.bounds;
+
+      ctx.save();
+      if (state === INTERACTION_STATES.SELECTED) {
+        ctx.fillStyle = 'rgba(33, 93, 104, 0.92)';
+        ctx.strokeStyle = PALETTE.brassBright;
+        ctx.lineWidth = 2.5;
+      } else if (state === INTERACTION_STATES.HOVERED) {
+        ctx.fillStyle = 'rgba(24, 74, 84, 0.9)';
+        ctx.strokeStyle = PALETTE.seaFoam;
+        ctx.lineWidth = 2;
+      } else if (state === INTERACTION_STATES.DISABLED) {
+        ctx.fillStyle = 'rgba(12, 27, 38, 0.65)';
+        ctx.strokeStyle = 'rgba(120, 148, 160, 0.35)';
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([4, 4]);
+      } else {
+        ctx.fillStyle = PALETTE.panelBg;
+        ctx.strokeStyle = PALETTE.brassMid;
+        ctx.lineWidth = 1.5;
+      }
+
+      this.#roundRect(ctx, x, y, width, height, 6);
+      ctx.fill();
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Brass corner rivets on active nodes
+      if (state !== INTERACTION_STATES.DISABLED) {
+        ctx.fillStyle =
+          state === INTERACTION_STATES.SELECTED
+            ? PALETTE.brassBright
+            : PALETTE.copper;
+        for (const [rx, ry] of [
+          [x + 8, y + 8],
+          [x + width - 8, y + 8],
+          [x + 8, y + height - 8],
+          [x + width - 8, y + height - 8],
+        ]) {
+          ctx.beginPath();
+          ctx.arc(rx, ry, 2.2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = `bold 14px ${FONTS.ui}`;
+      ctx.fillStyle =
+        state === INTERACTION_STATES.DISABLED
+          ? PALETTE.textMuted
+          : PALETTE.textPrimary;
+      ctx.fillText(item.label, x + width / 2, y + height / 2 - 12);
+
+      ctx.font = `12px ${FONTS.mono}`;
+      ctx.fillStyle =
+        state === INTERACTION_STATES.SELECTED
+          ? PALETTE.brassBright
+          : state === INTERACTION_STATES.HOVERED
+            ? PALETTE.seaFoam
+            : PALETTE.textMuted;
+      ctx.fillText(`[${state}]`, x + width / 2, y + height / 2 + 14);
+      ctx.restore();
+    }
   }
 
   #drawOverlayModal(ctx, heading, bodyText) {

@@ -39,6 +39,7 @@ export class GameApp {
     this.#onVisibilityChange = () => {
       if (this.#document && this.#document.hidden) {
         this.#game.pause();
+        this.#input.clearTransientQueues();
         this.#lastTimestamp = null;
       }
     };
@@ -92,6 +93,7 @@ export class GameApp {
 
   destroy() {
     this.stop();
+    this.#game.resetSession();
     this.#input.destroy();
     this.#unbindLifecycle();
   }
