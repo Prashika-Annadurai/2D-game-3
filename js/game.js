@@ -1,12 +1,12 @@
 import {
-  ENVIRONMENT_LAYOUT,
   GAME_STATES,
   KEY_BINDINGS,
   MAX_DELTA_TIME,
   MENU_LAYOUT,
   TOTAL_LEVELS,
 } from './config.js';
-import { InteractionManager } from './interaction.js';
+import { InteractionManager, hitTestBounds } from './interaction.js';
+import { ScrewPump } from './screwPump.js';
 
 const VALID_STATES = new Set(Object.values(GAME_STATES));
 
@@ -23,65 +23,34 @@ function hasAnyKey(keys, bindings) {
   return keys.some((code) => bindings.includes(code));
 }
 
-function createDemoInteractables() {
-  const bay = ENVIRONMENT_LAYOUT.playfieldBounds;
-  const cardW = 148;
-  const cardH = 92;
-  const startX = bay.x + 36;
-  const rowY = bay.y + 136;
-  const gap = 24;
+function isAnyKeyDown(input, bindings) {
+  return bindings.some((code) => input.isKeyDown(code));
+}
 
+function createDemoPumps() {
   return [
-    {
-      id: 'demo-node-1',
-      label: 'TEST NODE A',
-      subtitle: 'Interactable',
-      bounds: { type: 'rect', x: startX, y: rowY, width: cardW, height: cardH },
-      priority: 1,
+    new ScrewPump({
+      id: 'pump-west',
+      label: 'SCREW-PUMP A',
+      x: 425,
+      y: 255,
+      length: 190,
+      radius: 26,
+      tiltAngle: -0.46,
+      speed: 3.6,
       enabled: true,
-    },
-    {
-      id: 'demo-node-2',
-      label: 'TEST NODE B',
-      subtitle: 'Interactable',
-      bounds: {
-        type: 'rect',
-        x: startX + (cardW + gap),
-        y: rowY,
-        width: cardW,
-        height: cardH,
-      },
-      priority: 1,
+    }),
+    new ScrewPump({
+      id: 'pump-east',
+      label: 'SCREW-PUMP B',
+      x: 745,
+      y: 255,
+      length: 190,
+      radius: 26,
+      tiltAngle: -0.46,
+      speed: 3.6,
       enabled: true,
-    },
-    {
-      id: 'demo-node-3',
-      label: 'TEST NODE C',
-      subtitle: 'Interactable',
-      bounds: {
-        type: 'rect',
-        x: startX + (cardW + gap) * 2,
-        y: rowY,
-        width: cardW,
-        height: cardH,
-      },
-      priority: 1,
-      enabled: true,
-    },
-    {
-      id: 'demo-node-locked',
-      label: 'LOCKED NODE',
-      subtitle: 'Disabled',
-      bounds: {
-        type: 'rect',
-        x: startX + (cardW + gap) * 3,
-        y: rowY,
-        width: cardW,
-        height: cardH,
-      },
-      priority: 1,
-      enabled: false,
-    },
+    }),
   ];
 }
 
@@ -95,10 +64,15 @@ export class Game {
   #currentLevel = 1;
   #isStartHovered = false;
   #interaction = new InteractionManager();
-  #interactionStatus = 'Hover or click a test node, or use Arrow keys to navigate.';
+  #pumps = [];
+  #pumpsById = new Map();
+  #holdRotatingPumpId = null;
+  #hoveredCrank = null; // { pumpId, direction: -1 | 1 } | null
+  #interactionStatus =
+    'Click a screw-pump to select. Hold A/D, Left/Right, or crank buttons to rotate.';
 
   constructor() {
-    this.#registerDemoTargets();
+    this.#initDemoPumps();
   }
 
   get state() {
@@ -129,8 +103,20 @@ export class Game {
     return this.#interaction;
   }
 
+  get pumps() {
+    return [...this.#pumps];
+  }
+
+  get hoveredCrank() {
+    return this.#hoveredCrank ? { ...this.#hoveredCrank } : null;
+  }
+
   get interactionStatus() {
     return this.#interactionStatus;
+  }
+
+  getPump(id) {
+    return this.#pumpsById.get(id) ?? null;
   }
 
   setState(nextState) {
@@ -139,6 +125,9 @@ export class Game {
     }
     if (nextState !== GAME_STATES.PLAYING && nextState !== GAME_STATES.PAUSED) {
       this.#interaction.reset();
+      this.#syncPumpSelection();
+      this.#hoveredCrank = null;
+      this.#holdRotatingPumpId = null;
     }
     this.#state = nextState;
   }
@@ -147,14 +136,20 @@ export class Game {
     this.#currentLevel = 1;
     this.#playTime = 0;
     this.#isStartHovered = false;
+    this.#resetPumps();
     this.#interaction.reset();
+    this.#syncPumpSelection();
+    this.#hoveredCrank = null;
+    this.#holdRotatingPumpId = null;
     this.#interactionStatus =
-      'Hover or click a test node, or use Arrow keys to navigate.';
+      'Click a screw-pump to select. Hold A/D, Left/Right, or crank buttons to rotate.';
     this.setState(GAME_STATES.PLAYING);
   }
 
   pause() {
     if (this.#state === GAME_STATES.PLAYING) {
+      this.#stopHoldRotation();
+      this.#hoveredCrank = null;
       this.#interaction.update(null, []);
       this.setState(GAME_STATES.PAUSED);
       return true;
@@ -182,13 +177,19 @@ export class Game {
 
   returnToMenu() {
     this.#isStartHovered = false;
+    this.#stopHoldRotation();
+    this.#hoveredCrank = null;
     this.#interaction.reset();
+    this.#resetPumps();
     this.setState(GAME_STATES.MENU);
   }
 
   resetSession() {
     this.#isStartHovered = false;
+    this.#stopHoldRotation();
+    this.#hoveredCrank = null;
     this.#interaction.reset();
+    this.#resetPumps();
   }
 
   /**
@@ -215,10 +216,63 @@ export class Game {
     }
   }
 
-  #registerDemoTargets() {
-    for (const target of createDemoInteractables()) {
-      this.#interaction.register(target);
+  #initDemoPumps() {
+    this.#pumps = createDemoPumps();
+    this.#pumpsById.clear();
+    this.#interaction.clear();
+
+    for (const pump of this.#pumps) {
+      this.#pumpsById.set(pump.id, pump);
+      this.#interaction.register({
+        id: pump.id,
+        label: pump.label,
+        bounds: pump.getBounds(),
+        priority: 1,
+        enabled: pump.enabled,
+      });
     }
+  }
+
+  #resetPumps() {
+    for (const pump of this.#pumps) {
+      pump.reset();
+    }
+  }
+
+  #syncPumpSelection() {
+    const selectedId = this.#interaction.selectedId;
+    for (const pump of this.#pumps) {
+      pump.setSelected(pump.id === selectedId);
+    }
+  }
+
+  #stopHoldRotation() {
+    if (this.#holdRotatingPumpId) {
+      const pump = this.getPump(this.#holdRotatingPumpId);
+      if (pump) {
+        pump.stop();
+      }
+      this.#holdRotatingPumpId = null;
+    }
+  }
+
+  #findCrankHit(point) {
+    if (!point) {
+      return null;
+    }
+    for (const pump of this.#pumps) {
+      if (!pump.enabled) {
+        continue;
+      }
+      const zones = pump.getControlZones();
+      if (hitTestBounds(point, zones.ccw)) {
+        return { pumpId: pump.id, direction: -1 };
+      }
+      if (hitTestBounds(point, zones.cw)) {
+        return { pumpId: pump.id, direction: 1 };
+      }
+    }
+    return null;
   }
 
   #handleInput(input) {
@@ -249,40 +303,62 @@ export class Game {
         return;
       }
 
-      const events = this.#interaction.update(pointer, clicks);
-      for (const evt of events) {
-        if (evt.type === 'select') {
-          const item = this.#interaction.getObject(evt.targetId);
-          this.#interactionStatus = `Selected: ${item?.label ?? evt.targetId}`;
-        } else if (evt.type === 'deselect') {
+      this.#hoveredCrank = pointer.inside ? this.#findCrankHit(pointer) : null;
+
+      // Check if any click landed on a crank button first
+      const remainingClicks = [];
+      for (const click of clicks) {
+        const crankHit = this.#findCrankHit(click);
+        if (crankHit) {
+          this.#interaction.select(crankHit.pumpId);
+          this.#syncPumpSelection();
+        } else {
+          remainingClicks.push(click);
+        }
+      }
+
+      const events = this.#interaction.update(pointer, remainingClicks);
+      if (events.length > 0) {
+        this.#syncPumpSelection();
+        const lastEvt = events[events.length - 1];
+        if (lastEvt.type === 'select') {
+          const pump = this.getPump(lastEvt.targetId);
+          this.#interactionStatus = `Selected: ${pump?.label ?? lastEvt.targetId}`;
+        } else if (lastEvt.type === 'deselect') {
+          this.#stopHoldRotation();
           this.#interactionStatus = 'Selection cleared.';
         }
       }
 
-      if (hasAnyKey(keys, KEY_BINDINGS.NAV_PREV)) {
+      // Keyboard pump selection navigation
+      if (hasAnyKey(keys, KEY_BINDINGS.SELECT_PREV_PUMP)) {
         const target = this.#interaction.navigateSelection(-1);
+        this.#syncPumpSelection();
         if (target) {
-          this.#interactionStatus = `Selected via keyboard: ${target.label}`;
+          this.#interactionStatus = `Selected: ${target.label}`;
         }
-      } else if (hasAnyKey(keys, KEY_BINDINGS.NAV_NEXT)) {
+      } else if (hasAnyKey(keys, KEY_BINDINGS.SELECT_NEXT_PUMP)) {
         const target = this.#interaction.navigateSelection(1);
+        this.#syncPumpSelection();
         if (target) {
-          this.#interactionStatus = `Selected via keyboard: ${target.label}`;
+          this.#interactionStatus = `Selected: ${target.label}`;
+        }
+      } else if (hasAnyKey(keys, KEY_BINDINGS.CLEAR_SELECTION)) {
+        this.#stopHoldRotation();
+        if (this.#interaction.clearSelection()) {
+          this.#syncPumpSelection();
+          this.#interactionStatus = 'Selection cleared.';
         }
       } else if (hasAnyKey(keys, KEY_BINDINGS.CONFIRM_SELECTION)) {
         const hovered = this.#interaction.getHoveredObject();
-        const selected = this.#interaction.getSelectedObject();
-        if (hovered && hovered.id !== selected?.id) {
-          this.#interaction.select(hovered.id);
-          this.#interactionStatus = `Confirmed: ${hovered.label}`;
-        } else if (selected) {
-          this.#interactionStatus = `Confirmed: ${selected.label}`;
-        }
-      } else if (hasAnyKey(keys, KEY_BINDINGS.CLEAR_SELECTION)) {
-        if (this.#interaction.clearSelection()) {
-          this.#interactionStatus = 'Selection cleared.';
+        if (hovered && this.#interaction.select(hovered.id)) {
+          this.#syncPumpSelection();
+          this.#interactionStatus = `Selected: ${hovered.label}`;
         }
       }
+
+      // Continuous rotation controls (mouse crank hold or keyboard A/D, Left/Right)
+      this.#handlePumpRotationControls(input, keys);
       return;
     }
 
@@ -305,8 +381,71 @@ export class Game {
     }
   }
 
-  #updateGameplay(_dt) {
-    // Integration point for Phase 04+ mechanical systems:
-    // screw-pumps, water parcels, beacon-prism optics, and wind hazards.
+  #handlePumpRotationControls(input, keys) {
+    const selectedPump = this.getPump(this.#interaction.selectedId);
+
+    // 1. Mouse crank hold takes priority when pointer is down over a crank zone
+    if (input.isPointerDown && this.#hoveredCrank) {
+      const crankPump = this.getPump(this.#hoveredCrank.pumpId);
+      if (crankPump && crankPump.enabled) {
+        if (
+          this.#holdRotatingPumpId &&
+          this.#holdRotatingPumpId !== crankPump.id
+        ) {
+          this.#stopHoldRotation();
+        }
+        if (this.#hoveredCrank.direction === 1) {
+          crankPump.rotateClockwise();
+        } else {
+          crankPump.rotateCounterclockwise();
+        }
+        this.#holdRotatingPumpId = crankPump.id;
+        this.#interactionStatus = `${crankPump.label}: Rotating ${this.#hoveredCrank.direction === 1 ? 'CW' : 'CCW'}`;
+        return;
+      }
+    }
+
+    // 2. Keyboard hold controls (A/ArrowLeft = CCW, D/ArrowRight = CW)
+    const cwHeld = isAnyKeyDown(input, KEY_BINDINGS.ROTATE_CW);
+    const ccwHeld = isAnyKeyDown(input, KEY_BINDINGS.ROTATE_CCW);
+
+    if (selectedPump && selectedPump.enabled && cwHeld !== ccwHeld) {
+      if (
+        this.#holdRotatingPumpId &&
+        this.#holdRotatingPumpId !== selectedPump.id
+      ) {
+        this.#stopHoldRotation();
+      }
+      if (cwHeld) {
+        selectedPump.rotateClockwise();
+        this.#interactionStatus = `${selectedPump.label}: Rotating CW`;
+      } else {
+        selectedPump.rotateCounterclockwise();
+        this.#interactionStatus = `${selectedPump.label}: Rotating CCW`;
+      }
+      this.#holdRotatingPumpId = selectedPump.id;
+      return;
+    }
+
+    // Stop hold-driven rotation as soon as held controls are released
+    if (this.#holdRotatingPumpId) {
+      this.#stopHoldRotation();
+    }
+
+    // 3. Spacebar toggles continuous rotation on the selected pump
+    if (hasAnyKey(keys, KEY_BINDINGS.TOGGLE_PUMP) && selectedPump) {
+      if (selectedPump.enabled) {
+        const running = selectedPump.toggleRotation(1);
+        this.#interactionStatus = running
+          ? `${selectedPump.label}: Continuous rotation ON`
+          : `${selectedPump.label}: Stopped`;
+      }
+    }
+  }
+
+  #updateGameplay(dt) {
+    for (const pump of this.#pumps) {
+      pump.update(dt);
+    }
   }
 }

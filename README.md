@@ -35,7 +35,12 @@ Navigate coastal lighthouse machinery by rotating Archimedes screw-pumps along b
 
 - **State Machine**: `MENU`, `PLAYING`, `PAUSED`, `LEVEL_COMPLETE`, and `GAME_OVER`.
 - **Game Loop**: Single `requestAnimationFrame` loop with clamped delta-time updates and separated `update(dt)` / `render()` passes. Gameplay updates halt while `PAUSED`, `LEVEL_COMPLETE`, or `GAME_OVER`.
-- **Input Handling**: Normalized logical-coordinate mouse tracking and keyboard shortcuts (`Enter`/`Space` to start from menu, `P`/`Escape` to pause/resume, `M` to return to menu while paused).
+- **Input & Interaction**: Normalized logical-coordinate mouse tracking, `InteractionManager` hit-testing/selection, and `ScrewPump` mechanical rotation controls:
+  - **Click** a screw-pump (or press `ArrowUp` / `ArrowDown`) to select it.
+  - **Hold `D` / `ArrowRight`** (or hold the **CW** crank button) to rotate clockwise.
+  - **Hold `A` / `ArrowLeft`** (or hold the **CCW** crank button) to rotate counterclockwise.
+  - **Press `Space`** to toggle continuous rotation on the selected pump; **`C` / `Backspace`** to clear selection.
+  - **Press `P` / `Escape`** to pause or resume.
 
 ## Running Locally
 
