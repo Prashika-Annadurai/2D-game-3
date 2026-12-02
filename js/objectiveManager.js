@@ -94,11 +94,10 @@ export class ObjectiveManager {
   }
 
   getProgress() {
-    const base = `DELIVER WATER: ${this.#deliveredCount} / ${this.#requiredDeliveries}`;
     const label =
       this.#requiredLitPrisms > 0
-        ? `${base} • PRISMS: ${Math.min(this.#litPrismsCount, this.#requiredLitPrisms)}/${this.#requiredLitPrisms}`
-        : base;
+        ? `WATER: ${this.#deliveredCount}/${this.#requiredDeliveries} • PRISMS: ${Math.min(this.#litPrismsCount, this.#requiredLitPrisms)}/${this.#requiredLitPrisms}`
+        : `DELIVER WATER: ${this.#deliveredCount} / ${this.#requiredDeliveries}`;
 
     return {
       delivered: this.#deliveredCount,
