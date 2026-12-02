@@ -26,12 +26,13 @@ export class GameApp {
     canvas,
     targetWindow = typeof window !== 'undefined' ? window : null,
     targetDocument = typeof document !== 'undefined' ? document : null,
+    storage,
   }) {
     this.#canvas = canvas;
     this.#window = targetWindow;
     this.#document = targetDocument;
 
-    this.#game = new Game();
+    this.#game = new Game({ storage });
     this.#renderer = new Renderer(canvas);
     this.#input = new InputManager(canvas, targetWindow);
 

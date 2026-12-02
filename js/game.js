@@ -1,4 +1,5 @@
 import {
+  CAMPAIGN_LAYOUT,
   GAME_STATES,
   KEY_BINDINGS,
   MAX_DELTA_TIME,
@@ -7,6 +8,7 @@ import {
   TOTAL_LEVELS,
 } from './config.js';
 import { BeaconPrism, OpticalSystem } from './beaconPrism.js';
+import { CampaignManager, getCampaignCardRect } from './campaignManager.js';
 import { Cistern } from './cistern.js';
 import { InteractionManager, hitTestBounds } from './interaction.js';
 import {
@@ -60,14 +62,23 @@ export class Game {
   #objective = new ObjectiveManager({ requiredDeliveries: 3 });
   #windManager = new WindManager();
   #tokenManager = new TokenManager();
+  #campaign;
+  #campaignUi = {
+    cursorLevel: 1,
+    hoveredTarget: null,
+    feedback: 'Select an unlocked lighthouse level to begin.',
+  };
   #holdRotatingPumpId = null;
   #activePrismDirection = 0; // -1 | 0 | 1 for selected prism rotation
   #activePrismId = null;
   #hoveredCrank = null; // { targetId, direction: -1 | 1 } | null
   #interactionStatus = '';
 
-  constructor(initialLevel = 1) {
-    this.loadLevel(initialLevel);
+  constructor({ initialLevel = null, storage } = {}) {
+    this.#campaign = new CampaignManager({ storage });
+    const startLvl = initialLevel ?? this.#campaign.currentLevel ?? 1;
+    this.#campaignUi.cursorLevel = startLvl;
+    this.loadLevel(startLvl);
   }
 
   get state() {
@@ -132,6 +143,14 @@ export class Game {
 
   get tokenManager() {
     return this.#tokenManager;
+  }
+
+  get campaign() {
+    return this.#campaign;
+  }
+
+  get campaignUi() {
+    return { ...this.#campaignUi };
   }
 
   get hoveredCrank() {
@@ -258,10 +277,43 @@ export class Game {
     return true;
   }
 
-  startGame(levelNumber = this.#currentLevel) {
+  openCampaignSelect() {
+    this.#isStartHovered = false;
+    this.#stopHoldRotation();
+    this.#activePrismDirection = 0;
+    this.#activePrismId = null;
+    this.#hoveredCrank = null;
+    this.#campaignUi.cursorLevel = this.#campaign.currentLevel;
+    this.#campaignUi.hoveredTarget = null;
+    this.#updateCampaignFeedback(this.#campaignUi.cursorLevel);
+    this.setState(GAME_STATES.CAMPAIGN_SELECT);
+  }
+
+  startCampaignLevel(levelNumber) {
+    if (!this.#campaign.canSelectLevel(levelNumber)) {
+      this.#campaignUi.feedback = `Level ${levelNumber} is locked. Complete Level ${levelNumber - 1} to unlock.`;
+      return false;
+    }
+    this.#campaign.selectLevel(levelNumber);
     this.loadLevel(levelNumber);
     this.#isStartHovered = false;
     this.setState(GAME_STATES.PLAYING);
+    return true;
+  }
+
+  startGame(levelNumber = null) {
+    if (Number.isInteger(levelNumber)) {
+      return this.startCampaignLevel(levelNumber);
+    }
+    this.openCampaignSelect();
+    return true;
+  }
+
+  advanceToNextLevel() {
+    if (!this.#campaign.hasNextLevel(this.#currentLevel)) {
+      return false;
+    }
+    return this.startCampaignLevel(this.#currentLevel + 1);
   }
 
   restartCurrent() {
@@ -352,6 +404,11 @@ export class Game {
       return;
     }
 
+    if (this.#state === GAME_STATES.CAMPAIGN_SELECT) {
+      this.#menuTime += dt;
+      return;
+    }
+
     if (this.#state === GAME_STATES.PLAYING) {
       this.#playTime += dt;
       this.#updateGameplay(dt);
@@ -436,12 +493,17 @@ export class Game {
       const pressedStartKey = hasAnyKey(keys, KEY_BINDINGS.START_GAME);
 
       if (clickedStart || pressedStartKey) {
-        this.startGame();
+        this.openCampaignSelect();
       }
       return;
     }
 
     this.#isStartHovered = false;
+
+    if (this.#state === GAME_STATES.CAMPAIGN_SELECT) {
+      this.#handleCampaignSelectInput(pointer, clicks, keys);
+      return;
+    }
 
     if (this.#state === GAME_STATES.PLAYING) {
       if (hasAnyKey(keys, KEY_BINDINGS.PAUSE_TOGGLE)) {
@@ -515,6 +577,8 @@ export class Game {
         this.resume();
       } else if (hasAnyKey(keys, KEY_BINDINGS.RESTART_LEVEL)) {
         this.restartCurrent();
+      } else if (hasAnyKey(keys, KEY_BINDINGS.OPEN_CAMPAIGN)) {
+        this.openCampaignSelect();
       } else if (hasAnyKey(keys, KEY_BINDINGS.RETURN_TO_MENU)) {
         this.returnToMenu();
       }
@@ -523,10 +587,29 @@ export class Game {
 
     if (this.#state === GAME_STATES.LEVEL_COMPLETE) {
       if (
-        hasAnyKey(keys, KEY_BINDINGS.RESTART_LEVEL) ||
+        (hasAnyKey(keys, KEY_BINDINGS.NEXT_LEVEL) ||
+          hasAnyKey(keys, KEY_BINDINGS.START_GAME)) &&
+        this.#campaign.hasNextLevel(this.#currentLevel)
+      ) {
+        this.advanceToNextLevel();
+      } else if (hasAnyKey(keys, KEY_BINDINGS.RESTART_LEVEL)) {
+        this.restartCurrent();
+      } else if (hasAnyKey(keys, KEY_BINDINGS.OPEN_CAMPAIGN)) {
+        this.openCampaignSelect();
+      } else if (hasAnyKey(keys, KEY_BINDINGS.RETURN_TO_MENU)) {
+        this.returnToMenu();
+      }
+      return;
+    }
+
+    if (this.#state === GAME_STATES.CAMPAIGN_COMPLETE) {
+      if (hasAnyKey(keys, KEY_BINDINGS.RESTART_LEVEL)) {
+        this.restartCurrent();
+      } else if (
+        hasAnyKey(keys, KEY_BINDINGS.OPEN_CAMPAIGN) ||
         hasAnyKey(keys, KEY_BINDINGS.START_GAME)
       ) {
-        this.restartCurrent();
+        this.openCampaignSelect();
       } else if (hasAnyKey(keys, KEY_BINDINGS.RETURN_TO_MENU)) {
         this.returnToMenu();
       }
@@ -534,9 +617,101 @@ export class Game {
     }
 
     if (this.#state === GAME_STATES.GAME_OVER) {
-      if (hasAnyKey(keys, KEY_BINDINGS.RETURN_TO_MENU)) {
+      if (hasAnyKey(keys, KEY_BINDINGS.RESTART_LEVEL)) {
+        this.restartCurrent();
+      } else if (hasAnyKey(keys, KEY_BINDINGS.OPEN_CAMPAIGN)) {
+        this.openCampaignSelect();
+      } else if (hasAnyKey(keys, KEY_BINDINGS.RETURN_TO_MENU)) {
         this.returnToMenu();
       }
+    }
+  }
+
+  #handleCampaignSelectInput(pointer, clicks, keys) {
+    this.#campaignUi.hoveredTarget = pointer.inside
+      ? this.#hitTestCampaignUi(pointer)
+      : null;
+
+    for (const click of clicks) {
+      const target = this.#hitTestCampaignUi(click);
+      if (target === 'back') {
+        this.returnToMenu();
+        return;
+      }
+      if (target === 'play') {
+        this.startCampaignLevel(this.#campaignUi.cursorLevel);
+        return;
+      }
+      if (target && target.startsWith('level-')) {
+        const levelNum = Number(target.slice('level-'.length));
+        if (!this.#campaign.isLevelUnlocked(levelNum)) {
+          this.#campaignUi.cursorLevel = levelNum;
+          this.#updateCampaignFeedback(levelNum);
+        } else if (this.#campaignUi.cursorLevel === levelNum) {
+          this.startCampaignLevel(levelNum);
+          return;
+        } else {
+          this.#campaignUi.cursorLevel = levelNum;
+          this.#updateCampaignFeedback(levelNum);
+        }
+      }
+    }
+
+    if (
+      hasAnyKey(keys, KEY_BINDINGS.PAUSE_TOGGLE) ||
+      hasAnyKey(keys, KEY_BINDINGS.RETURN_TO_MENU)
+    ) {
+      this.returnToMenu();
+      return;
+    }
+
+    let delta = 0;
+    if (keys.includes('ArrowLeft') || keys.includes('KeyA')) delta = -1;
+    else if (keys.includes('ArrowRight') || keys.includes('KeyD')) delta = 1;
+    else if (keys.includes('ArrowUp') || keys.includes('KeyW')) delta = -5;
+    else if (keys.includes('ArrowDown') || keys.includes('KeyS')) delta = 5;
+
+    if (delta !== 0) {
+      const next = Math.max(
+        1,
+        Math.min(TOTAL_LEVELS, this.#campaignUi.cursorLevel + delta)
+      );
+      this.#campaignUi.cursorLevel = next;
+      this.#updateCampaignFeedback(next);
+    }
+
+    if (hasAnyKey(keys, KEY_BINDINGS.START_GAME)) {
+      this.startCampaignLevel(this.#campaignUi.cursorLevel);
+    }
+  }
+
+  #hitTestCampaignUi(point) {
+    if (isPointInRect(point, CAMPAIGN_LAYOUT.backButton)) {
+      return 'back';
+    }
+    if (isPointInRect(point, CAMPAIGN_LAYOUT.playButton)) {
+      return 'play';
+    }
+    for (let i = 0; i < TOTAL_LEVELS; i++) {
+      if (isPointInRect(point, getCampaignCardRect(i))) {
+        return `level-${i + 1}`;
+      }
+    }
+    return null;
+  }
+
+  #updateCampaignFeedback(levelNumber) {
+    const summaries = this.#campaign.getLevelSummaries();
+    const info = summaries[levelNumber - 1];
+    if (!info) {
+      return;
+    }
+    if (!info.unlocked) {
+      this.#campaignUi.feedback = `Level ${levelNumber} (${info.name}) is locked. Complete Level ${levelNumber - 1} to unlock.`;
+    } else if (info.completed) {
+      this.#campaignUi.feedback = `Level ${levelNumber}: ${info.name} [COMPLETED] — Click again or press Enter to replay.`;
+    } else {
+      this.#campaignUi.feedback = `Level ${levelNumber}: ${info.name} — Click again or press Enter to start.`;
     }
   }
 
@@ -684,7 +859,12 @@ export class Game {
         this.#stopHoldRotation();
         this.#activePrismDirection = 0;
         this.#activePrismId = null;
-        this.setState(GAME_STATES.LEVEL_COMPLETE);
+        this.#campaign.completeLevel(this.#currentLevel);
+        if (this.#currentLevel === TOTAL_LEVELS) {
+          this.setState(GAME_STATES.CAMPAIGN_COMPLETE);
+        } else {
+          this.setState(GAME_STATES.LEVEL_COMPLETE);
+        }
       }
     }
   }
