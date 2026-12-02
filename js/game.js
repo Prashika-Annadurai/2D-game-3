@@ -7,6 +7,7 @@ import {
   MENU_LAYOUT,
   OPTICS_DEFAULTS,
   TOTAL_LEVELS,
+  WATER_DEFAULTS,
 } from './config.js';
 import { AudioManager } from './audioManager.js';
 import { BeaconPrism, OpticalSystem } from './beaconPrism.js';
@@ -295,6 +296,9 @@ export class Game {
 
     // 3. Water Parcels
     this.#waterManager.clear();
+    this.#waterManager.setWindDriftFactor(
+      config.wind?.waterDriftFactor ?? WATER_DEFAULTS.windDriftFactor
+    );
     for (const parcelCfg of config.parcels) {
       this.#waterManager.addParcel(new WaterParcel(parcelCfg));
     }
@@ -1007,7 +1011,8 @@ export class Game {
     const deliveries = this.#waterManager.update(
       dt,
       this.#pumps,
-      this.#cisterns
+      this.#cisterns,
+      windState
     );
 
     const prevCompleted = this.#objective.isCompleted;

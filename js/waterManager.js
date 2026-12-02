@@ -33,9 +33,22 @@ export function getPumpTransportGeometry(pump) {
  */
 export class WaterManager {
   #parcels = new Map();
+  #windDriftFactor = WATER_DEFAULTS.windDriftFactor;
 
   get count() {
     return this.#parcels.size;
+  }
+
+  get windDriftFactor() {
+    return this.#windDriftFactor;
+  }
+
+  setWindDriftFactor(factor) {
+    if (!Number.isFinite(factor) || factor < 0) {
+      return false;
+    }
+    this.#windDriftFactor = factor;
+    return true;
   }
 
   addParcel(parcel) {
@@ -75,10 +88,14 @@ export class WaterManager {
     }
   }
 
-  update(dt, pumps = [], cisterns = []) {
+  update(dt, pumps = [], cisterns = [], windState = null, options = {}) {
     if (!Number.isFinite(dt) || dt <= 0) {
       return [];
     }
+
+    const driftFactor = Number.isFinite(options.windDriftFactor)
+      ? Math.max(0, options.windDriftFactor)
+      : this.#windDriftFactor;
 
     const pumpEntries = pumps.map((pump) => ({
       pump,
@@ -96,7 +113,7 @@ export class WaterManager {
       if (parcel.pumpId !== null) {
         this.#updateCapturedParcel(parcel, dt, pumpById);
       } else {
-        this.#updateFreeParcel(parcel, dt, pumpEntries);
+        this.#updateFreeParcel(parcel, dt, pumpEntries, windState, driftFactor);
       }
 
       if (parcel.active && cisterns.length > 0) {
@@ -178,7 +195,13 @@ export class WaterManager {
     parcel.setMovementState(WATER_PARCEL_STATES.TRANSPORTING);
   }
 
-  #updateFreeParcel(parcel, dt, pumpEntries) {
+  #updateFreeParcel(
+    parcel,
+    dt,
+    pumpEntries,
+    windState = null,
+    driftFactor = 0
+  ) {
     // Only non-discharged parcels in the intake zone can be captured
     if (parcel.movementState !== WATER_PARCEL_STATES.DISCHARGED) {
       for (const { pump, mech, geom } of pumpEntries) {
@@ -198,10 +221,22 @@ export class WaterManager {
     }
 
     if (parcel.movementState === WATER_PARCEL_STATES.DISCHARGED) {
-      parcel.setVelocity(
-        parcel.vx,
-        parcel.vy + WATER_DEFAULTS.dischargeGravity * dt
+      const signedForce =
+        windState && windState.enabled !== false
+          ? (windState.signedForce ?? 0)
+          : 0;
+      const windAccelX = signedForce * driftFactor;
+      const nextVx = clamp(
+        parcel.vx + windAccelX * dt,
+        -WATER_DEFAULTS.maxHorizontalSpeed,
+        WATER_DEFAULTS.maxHorizontalSpeed
       );
+      const nextVy = clamp(
+        parcel.vy + WATER_DEFAULTS.dischargeGravity * dt,
+        -WATER_DEFAULTS.maxVerticalSpeed,
+        WATER_DEFAULTS.maxVerticalSpeed
+      );
+      parcel.setVelocity(nextVx, nextVy);
       parcel.update(dt);
 
       if (parcel.y >= WATER_DEFAULTS.demoBasinY) {

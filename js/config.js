@@ -92,6 +92,9 @@ export const WATER_DEFAULTS = Object.freeze({
   maxTransportSpeed: 160,
   dischargeGravity: 140,
   demoBasinY: 348,
+  windDriftFactor: 0,
+  maxHorizontalSpeed: 240,
+  maxVerticalSpeed: 420,
 });
 
 export const CISTERN_DEFAULTS = Object.freeze({
