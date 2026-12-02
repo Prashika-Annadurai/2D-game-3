@@ -9,10 +9,15 @@ import {
 import { BeaconPrism, OpticalSystem } from './beaconPrism.js';
 import { Cistern } from './cistern.js';
 import { InteractionManager, hitTestBounds } from './interaction.js';
+import {
+  getLevelById,
+  getLevelByNumber,
+  validateLevelConfig,
+} from './levelConfig.js';
 import { ObjectiveManager } from './objectiveManager.js';
 import { ScrewPump } from './screwPump.js';
 import { Token, TokenManager } from './token.js';
-import { WaterManager, getPumpTransportGeometry } from './waterManager.js';
+import { WaterManager } from './waterManager.js';
 import { WaterParcel } from './waterParcel.js';
 import { WindManager } from './windManager.js';
 
@@ -35,77 +40,6 @@ function isAnyKeyDown(input, bindings) {
   return bindings.some((code) => input.isKeyDown(code));
 }
 
-function createDemoPumps() {
-  return [
-    new ScrewPump({
-      id: 'pump-west',
-      label: 'SCREW-PUMP A',
-      x: 425,
-      y: 275,
-      length: 190,
-      radius: 26,
-      tiltAngle: -0.46,
-      speed: 3.6,
-      enabled: true,
-    }),
-    new ScrewPump({
-      id: 'pump-east',
-      label: 'SCREW-PUMP B',
-      x: 745,
-      y: 275,
-      length: 190,
-      radius: 26,
-      tiltAngle: -0.46,
-      speed: 3.6,
-      enabled: true,
-    }),
-  ];
-}
-
-function createDemoPrisms() {
-  return [
-    new BeaconPrism({
-      id: 'prism-alpha',
-      label: 'PRISM ALPHA',
-      x: 425,
-      y: OPTICS_DEFAULTS.sourceY,
-      angle: 0.28,
-      enabled: true,
-    }),
-    new BeaconPrism({
-      id: 'prism-beta',
-      label: 'PRISM BETA',
-      x: 745,
-      y: OPTICS_DEFAULTS.sourceY,
-      angle: Math.PI / 3,
-      enabled: true,
-    }),
-  ];
-}
-
-function createDemoCisterns() {
-  return [
-    new Cistern({
-      id: 'cistern-west',
-      name: 'CISTERN A',
-      x: 514,
-      y: 214,
-      width: 72,
-      height: 64,
-      capacity: 3,
-    }),
-    new Cistern({
-      id: 'cistern-east',
-      name: 'CISTERN B',
-      x: 834,
-      y: 214,
-      width: 72,
-      height: 64,
-      capacity: 3,
-    }),
-  ];
-}
-
 /**
  * Authoritative game-state controller and update orchestrator.
  */
@@ -114,6 +48,7 @@ export class Game {
   #menuTime = 0;
   #playTime = 0;
   #currentLevel = 1;
+  #currentLevelConfig = null;
   #isStartHovered = false;
   #interaction = new InteractionManager();
   #pumps = [];
@@ -129,14 +64,10 @@ export class Game {
   #activePrismDirection = 0; // -1 | 0 | 1 for selected prism rotation
   #activePrismId = null;
   #hoveredCrank = null; // { targetId, direction: -1 | 1 } | null
-  #interactionStatus =
-    'Click a pump or prism to select. Pumps: A/D or Space • Prisms: Q/E or crank buttons.';
+  #interactionStatus = '';
 
-  constructor() {
-    this.#initDemoMachinery();
-    this.#initDemoWaterParcels();
-    this.#initDemoTokens();
-    this.#optics.traceBeam();
+  constructor(initialLevel = 1) {
+    this.loadLevel(initialLevel);
   }
 
   get state() {
@@ -153,6 +84,10 @@ export class Game {
 
   get currentLevel() {
     return this.#currentLevel;
+  }
+
+  get currentLevelName() {
+    return this.#currentLevelConfig?.name ?? `Level ${this.#currentLevel}`;
   }
 
   get totalLevels() {
@@ -234,29 +169,104 @@ export class Game {
     this.#state = nextState;
   }
 
-  startGame() {
-    this.#currentLevel = 1;
-    this.restartCurrent();
-  }
+  loadLevel(levelOrIdentifier) {
+    let config = null;
+    if (typeof levelOrIdentifier === 'number') {
+      config = getLevelByNumber(levelOrIdentifier);
+    } else if (typeof levelOrIdentifier === 'string') {
+      config = getLevelById(levelOrIdentifier);
+    } else if (levelOrIdentifier && typeof levelOrIdentifier === 'object') {
+      validateLevelConfig(levelOrIdentifier);
+      config = levelOrIdentifier;
+    }
 
-  restartCurrent() {
+    if (!config) {
+      throw new Error(`Level configuration not found: ${String(levelOrIdentifier)}`);
+    }
+
+    this.#currentLevelConfig = config;
+    this.#currentLevel = config.number;
     this.#playTime = 0;
-    this.#isStartHovered = false;
-    this.#resetPumps();
-    this.#waterManager.reset();
-    this.#optics.reset();
-    this.#resetCisterns();
-    this.#objective.reset();
-    this.#windManager.reset();
-    this.#tokenManager.reset();
-    this.#interaction.reset();
-    this.#syncSelection();
-    this.#hoveredCrank = null;
     this.#holdRotatingPumpId = null;
     this.#activePrismDirection = 0;
     this.#activePrismId = null;
-    this.#interactionStatus =
-      'Lift 3 water parcels into the upper cisterns. Pumps: A/D or Space • R: Reset';
+    this.#hoveredCrank = null;
+
+    // 1. Interaction & Pumps
+    this.#interaction.clear();
+    this.#pumps = [];
+    this.#pumpsById.clear();
+    for (const pumpCfg of config.pumps) {
+      const pump = new ScrewPump(pumpCfg);
+      this.#pumps.push(pump);
+      this.#pumpsById.set(pump.id, pump);
+      this.#interaction.register({
+        id: pump.id,
+        label: pump.label,
+        bounds: pump.getBounds(),
+        priority: 1,
+        enabled: pump.enabled,
+      });
+    }
+
+    // 2. Optical Prisms
+    this.#optics.clear();
+    this.#optics.setSourceAngle(OPTICS_DEFAULTS.defaultBeamAngle);
+    for (const prismCfg of config.prisms) {
+      const prism = new BeaconPrism(prismCfg);
+      this.#optics.addPrism(prism);
+      this.#interaction.register({
+        id: prism.id,
+        label: prism.label,
+        bounds: prism.getBounds(),
+        priority: 2,
+        enabled: prism.enabled,
+      });
+    }
+    this.#optics.traceBeam();
+
+    // 3. Water Parcels
+    this.#waterManager.clear();
+    for (const parcelCfg of config.parcels) {
+      this.#waterManager.addParcel(new WaterParcel(parcelCfg));
+    }
+
+    // 4. Cisterns & Objective
+    this.#cisterns = [];
+    this.#cisternsById.clear();
+    for (const cisternCfg of config.cisterns) {
+      const cistern = new Cistern(cisternCfg);
+      this.#cisterns.push(cistern);
+      this.#cisternsById.set(cistern.id, cistern);
+    }
+    this.#objective.reset();
+    this.#objective.setRequiredDeliveries(config.objective.requiredDeliveries);
+    this.#objective.setCisterns(this.#cisterns);
+
+    // 5. Wind & Tokens/Ledges
+    this.#windManager.configure(config.wind);
+    this.#windManager.setEnabled(config.wind.enabled !== false);
+    this.#windManager.reset();
+
+    this.#tokenManager.clear();
+    this.#tokenManager.setLedges(config.ledges);
+    for (const tokenCfg of config.tokens) {
+      this.#tokenManager.addToken(new Token(tokenCfg));
+    }
+
+    this.#interactionStatus = `${config.name} — ${config.objective.description}`;
+    return true;
+  }
+
+  startGame(levelNumber = this.#currentLevel) {
+    this.loadLevel(levelNumber);
+    this.#isStartHovered = false;
+    this.setState(GAME_STATES.PLAYING);
+  }
+
+  restartCurrent() {
+    this.loadLevel(this.#currentLevel);
+    this.#isStartHovered = false;
     this.setState(GAME_STATES.PLAYING);
   }
 
@@ -348,117 +358,15 @@ export class Game {
     }
   }
 
-  #initDemoMachinery() {
-    this.#pumps = createDemoPumps();
-    this.#pumpsById.clear();
-    this.#interaction.clear();
-    this.#optics.clear();
-
+  #resetPumps() {
     for (const pump of this.#pumps) {
-      this.#pumpsById.set(pump.id, pump);
-      this.#interaction.register({
-        id: pump.id,
-        label: pump.label,
-        bounds: pump.getBounds(),
-        priority: 1,
-        enabled: pump.enabled,
-      });
+      pump.reset();
     }
-
-    for (const prism of createDemoPrisms()) {
-      this.#optics.addPrism(prism);
-      this.#interaction.register({
-        id: prism.id,
-        label: prism.label,
-        bounds: prism.getBounds(),
-        priority: 2,
-        enabled: prism.enabled,
-      });
-    }
-
-    this.#cisterns = createDemoCisterns();
-    this.#cisternsById.clear();
-    for (const cistern of this.#cisterns) {
-      this.#cisternsById.set(cistern.id, cistern);
-    }
-    this.#objective.setCisterns(this.#cisterns);
   }
 
   #resetCisterns() {
     for (const cistern of this.#cisterns) {
       cistern.reset();
-    }
-  }
-
-  #initDemoWaterParcels() {
-    this.#waterManager.clear();
-    for (const pump of this.#pumps) {
-      const geom = getPumpTransportGeometry(pump);
-      const offsets = [
-        [-14, 10],
-        [4, 16],
-        [-28, 22],
-      ];
-      offsets.forEach(([ox, oy], index) => {
-        this.#waterManager.addParcel(
-          new WaterParcel({
-            id: `${pump.id}-parcel-${index + 1}`,
-            x: geom.intakeX + ox,
-            y: geom.intakeY + oy,
-          })
-        );
-      });
-    }
-  }
-
-  #initDemoTokens() {
-    this.#tokenManager.clear();
-    this.#tokenManager.setLedges([
-      {
-        id: 'ledge-guarded',
-        x: 265,
-        y: 112,
-        width: 115,
-        height: 14,
-        guardLeft: true,
-        guardRight: true,
-        windExposure: 0.85,
-      },
-      {
-        id: 'ledge-unguarded',
-        x: 550,
-        y: 112,
-        width: 115,
-        height: 14,
-        guardLeft: false,
-        guardRight: false,
-        windExposure: 1.15,
-      },
-    ]);
-
-    this.#tokenManager.addToken(
-      new Token({
-        id: 'token-guarded',
-        label: 'T1',
-        x: 285,
-        y: 88,
-        mass: 1.1,
-      })
-    );
-    this.#tokenManager.addToken(
-      new Token({
-        id: 'token-unguarded',
-        label: 'T2',
-        x: 590,
-        y: 88,
-        mass: 0.75,
-      })
-    );
-  }
-
-  #resetPumps() {
-    for (const pump of this.#pumps) {
-      pump.reset();
     }
   }
 

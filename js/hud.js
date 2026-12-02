@@ -106,7 +106,7 @@ export function buildHudSnapshot(game) {
 
   return {
     state: game.state,
-    levelLabel: `LVL ${game.currentLevel}/${game.totalLevels}`,
+    levelLabel: `LVL ${game.currentLevel}/${game.totalLevels} • ${game.currentLevelName ?? ''}`.trim(),
     timeLabel: `${game.playTime.toFixed(1)}s`,
     objective: progress,
     wind: {
