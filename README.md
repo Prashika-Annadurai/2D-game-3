@@ -35,12 +35,11 @@ Navigate coastal lighthouse machinery by rotating Archimedes screw-pumps along b
 
 - **State Machine**: `MENU`, `PLAYING`, `PAUSED`, `LEVEL_COMPLETE`, and `GAME_OVER`.
 - **Game Loop**: Single `requestAnimationFrame` loop with clamped delta-time updates and separated `update(dt)` / `render()` passes. Gameplay updates halt while `PAUSED`, `LEVEL_COMPLETE`, or `GAME_OVER`.
-- **Input & Interaction**: Normalized logical-coordinate mouse tracking, `InteractionManager` hit-testing/selection, and `ScrewPump` mechanical rotation controls:
-  - **Click** a screw-pump (or press `ArrowUp` / `ArrowDown`) to select it.
-  - **Hold `D` / `ArrowRight`** (or hold the **CW** crank button) to rotate clockwise.
-  - **Hold `A` / `ArrowLeft`** (or hold the **CCW** crank button) to rotate counterclockwise.
-  - **Press `Space`** to toggle continuous rotation on the selected pump; **`C` / `Backspace`** to clear selection.
-  - **Press `P` / `Escape`** to pause or resume.
+- **Input & Interaction**: Normalized logical-coordinate mouse tracking, `InteractionManager` hit-testing/selection, `ScrewPump` mechanical rotation, and `BeaconPrism` optical alignment:
+  - **Click** a screw-pump or prism (or press `ArrowUp` / `ArrowDown`) to select it.
+  - **Pumps**: Hold `D` / `ArrowRight` (or **CW ↻**) to rotate clockwise; `A` / `ArrowLeft` (or **↺ CCW**) for counterclockwise; `Space` to toggle continuous rotation.
+  - **Prisms**: Hold `Q` / `E` (or `A`/`D`, `ArrowLeft`/`ArrowRight`, or prism **↺ CCW** / **CW ↻** buttons) to align the optical beam.
+  - **General**: `C` / `Backspace` clears selection; `P` / `Escape` pauses or resumes.
 
 ## Running Locally
 

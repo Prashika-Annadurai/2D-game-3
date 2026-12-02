@@ -3,8 +3,10 @@ import {
   KEY_BINDINGS,
   MAX_DELTA_TIME,
   MENU_LAYOUT,
+  OPTICS_DEFAULTS,
   TOTAL_LEVELS,
 } from './config.js';
+import { BeaconPrism, OpticalSystem } from './beaconPrism.js';
 import { InteractionManager, hitTestBounds } from './interaction.js';
 import { ScrewPump } from './screwPump.js';
 import { WaterManager, getPumpTransportGeometry } from './waterManager.js';
@@ -35,7 +37,7 @@ function createDemoPumps() {
       id: 'pump-west',
       label: 'SCREW-PUMP A',
       x: 425,
-      y: 255,
+      y: 275,
       length: 190,
       radius: 26,
       tiltAngle: -0.46,
@@ -46,11 +48,32 @@ function createDemoPumps() {
       id: 'pump-east',
       label: 'SCREW-PUMP B',
       x: 745,
-      y: 255,
+      y: 275,
       length: 190,
       radius: 26,
       tiltAngle: -0.46,
       speed: 3.6,
+      enabled: true,
+    }),
+  ];
+}
+
+function createDemoPrisms() {
+  return [
+    new BeaconPrism({
+      id: 'prism-alpha',
+      label: 'PRISM ALPHA',
+      x: 425,
+      y: OPTICS_DEFAULTS.sourceY,
+      angle: 0.28,
+      enabled: true,
+    }),
+    new BeaconPrism({
+      id: 'prism-beta',
+      label: 'PRISM BETA',
+      x: 745,
+      y: OPTICS_DEFAULTS.sourceY,
+      angle: Math.PI / 3,
       enabled: true,
     }),
   ];
@@ -69,14 +92,18 @@ export class Game {
   #pumps = [];
   #pumpsById = new Map();
   #waterManager = new WaterManager();
+  #optics = new OpticalSystem();
   #holdRotatingPumpId = null;
-  #hoveredCrank = null; // { pumpId, direction: -1 | 1 } | null
+  #activePrismDirection = 0; // -1 | 0 | 1 for selected prism rotation
+  #activePrismId = null;
+  #hoveredCrank = null; // { targetId, direction: -1 | 1 } | null
   #interactionStatus =
-    'Click a screw-pump to select. Hold A/D, Left/Right, or crank buttons to rotate.';
+    'Click a pump or prism to select. Pumps: A/D or Space • Prisms: Q/E or crank buttons.';
 
   constructor() {
-    this.#initDemoPumps();
+    this.#initDemoMachinery();
     this.#initDemoWaterParcels();
+    this.#optics.traceBeam();
   }
 
   get state() {
@@ -115,6 +142,14 @@ export class Game {
     return this.#waterManager;
   }
 
+  get optics() {
+    return this.#optics;
+  }
+
+  get prisms() {
+    return this.#optics.getPrisms();
+  }
+
   get hoveredCrank() {
     return this.#hoveredCrank ? { ...this.#hoveredCrank } : null;
   }
@@ -127,15 +162,21 @@ export class Game {
     return this.#pumpsById.get(id) ?? null;
   }
 
+  getPrism(id) {
+    return this.#optics.getPrism(id);
+  }
+
   setState(nextState) {
     if (!VALID_STATES.has(nextState)) {
       throw new Error(`Invalid game state: ${String(nextState)}`);
     }
     if (nextState !== GAME_STATES.PLAYING && nextState !== GAME_STATES.PAUSED) {
       this.#interaction.reset();
-      this.#syncPumpSelection();
+      this.#syncSelection();
       this.#hoveredCrank = null;
       this.#holdRotatingPumpId = null;
+      this.#activePrismDirection = 0;
+      this.#activePrismId = null;
     }
     this.#state = nextState;
   }
@@ -146,18 +187,23 @@ export class Game {
     this.#isStartHovered = false;
     this.#resetPumps();
     this.#waterManager.reset();
+    this.#optics.reset();
     this.#interaction.reset();
-    this.#syncPumpSelection();
+    this.#syncSelection();
     this.#hoveredCrank = null;
     this.#holdRotatingPumpId = null;
+    this.#activePrismDirection = 0;
+    this.#activePrismId = null;
     this.#interactionStatus =
-      'Click a screw-pump to select. Hold A/D, Left/Right, or crank buttons to rotate.';
+      'Click a pump or prism to select. Pumps: A/D or Space • Prisms: Q/E or crank buttons.';
     this.setState(GAME_STATES.PLAYING);
   }
 
   pause() {
     if (this.#state === GAME_STATES.PLAYING) {
       this.#stopHoldRotation();
+      this.#activePrismDirection = 0;
+      this.#activePrismId = null;
       this.#hoveredCrank = null;
       this.#interaction.update(null, []);
       this.setState(GAME_STATES.PAUSED);
@@ -187,20 +233,26 @@ export class Game {
   returnToMenu() {
     this.#isStartHovered = false;
     this.#stopHoldRotation();
+    this.#activePrismDirection = 0;
+    this.#activePrismId = null;
     this.#hoveredCrank = null;
     this.#interaction.reset();
     this.#resetPumps();
     this.#waterManager.reset();
+    this.#optics.reset();
     this.setState(GAME_STATES.MENU);
   }
 
   resetSession() {
     this.#isStartHovered = false;
     this.#stopHoldRotation();
+    this.#activePrismDirection = 0;
+    this.#activePrismId = null;
     this.#hoveredCrank = null;
     this.#interaction.reset();
     this.#resetPumps();
     this.#waterManager.reset();
+    this.#optics.reset();
   }
 
   /**
@@ -227,10 +279,11 @@ export class Game {
     }
   }
 
-  #initDemoPumps() {
+  #initDemoMachinery() {
     this.#pumps = createDemoPumps();
     this.#pumpsById.clear();
     this.#interaction.clear();
+    this.#optics.clear();
 
     for (const pump of this.#pumps) {
       this.#pumpsById.set(pump.id, pump);
@@ -240,6 +293,17 @@ export class Game {
         bounds: pump.getBounds(),
         priority: 1,
         enabled: pump.enabled,
+      });
+    }
+
+    for (const prism of createDemoPrisms()) {
+      this.#optics.addPrism(prism);
+      this.#interaction.register({
+        id: prism.id,
+        label: prism.label,
+        bounds: prism.getBounds(),
+        priority: 2,
+        enabled: prism.enabled,
       });
     }
   }
@@ -271,10 +335,13 @@ export class Game {
     }
   }
 
-  #syncPumpSelection() {
+  #syncSelection() {
     const selectedId = this.#interaction.selectedId;
     for (const pump of this.#pumps) {
       pump.setSelected(pump.id === selectedId);
+    }
+    for (const prism of this.#optics.getPrisms()) {
+      prism.setSelected(prism.id === selectedId);
     }
   }
 
@@ -298,10 +365,22 @@ export class Game {
       }
       const zones = pump.getControlZones();
       if (hitTestBounds(point, zones.ccw)) {
-        return { pumpId: pump.id, direction: -1 };
+        return { targetId: pump.id, direction: -1 };
       }
       if (hitTestBounds(point, zones.cw)) {
-        return { pumpId: pump.id, direction: 1 };
+        return { targetId: pump.id, direction: 1 };
+      }
+    }
+    for (const prism of this.#optics.getPrisms()) {
+      if (!prism.enabled) {
+        continue;
+      }
+      const zones = prism.getControlZones();
+      if (hitTestBounds(point, zones.ccw)) {
+        return { targetId: prism.id, direction: -1 };
+      }
+      if (hitTestBounds(point, zones.cw)) {
+        return { targetId: prism.id, direction: 1 };
       }
     }
     return null;
@@ -337,13 +416,12 @@ export class Game {
 
       this.#hoveredCrank = pointer.inside ? this.#findCrankHit(pointer) : null;
 
-      // Check if any click landed on a crank button first
       const remainingClicks = [];
       for (const click of clicks) {
         const crankHit = this.#findCrankHit(click);
         if (crankHit) {
-          this.#interaction.select(crankHit.pumpId);
-          this.#syncPumpSelection();
+          this.#interaction.select(crankHit.targetId);
+          this.#syncSelection();
         } else {
           remainingClicks.push(click);
         }
@@ -351,46 +429,45 @@ export class Game {
 
       const events = this.#interaction.update(pointer, remainingClicks);
       if (events.length > 0) {
-        this.#syncPumpSelection();
+        this.#syncSelection();
         const lastEvt = events[events.length - 1];
         if (lastEvt.type === 'select') {
-          const pump = this.getPump(lastEvt.targetId);
-          this.#interactionStatus = `Selected: ${pump?.label ?? lastEvt.targetId}`;
+          const item = this.#interaction.getObject(lastEvt.targetId);
+          this.#interactionStatus = `Selected: ${item?.label ?? lastEvt.targetId}`;
         } else if (lastEvt.type === 'deselect') {
           this.#stopHoldRotation();
           this.#interactionStatus = 'Selection cleared.';
         }
       }
 
-      // Keyboard pump selection navigation
       if (hasAnyKey(keys, KEY_BINDINGS.SELECT_PREV_PUMP)) {
         const target = this.#interaction.navigateSelection(-1);
-        this.#syncPumpSelection();
+        this.#syncSelection();
         if (target) {
           this.#interactionStatus = `Selected: ${target.label}`;
         }
       } else if (hasAnyKey(keys, KEY_BINDINGS.SELECT_NEXT_PUMP)) {
         const target = this.#interaction.navigateSelection(1);
-        this.#syncPumpSelection();
+        this.#syncSelection();
         if (target) {
           this.#interactionStatus = `Selected: ${target.label}`;
         }
       } else if (hasAnyKey(keys, KEY_BINDINGS.CLEAR_SELECTION)) {
         this.#stopHoldRotation();
         if (this.#interaction.clearSelection()) {
-          this.#syncPumpSelection();
+          this.#syncSelection();
           this.#interactionStatus = 'Selection cleared.';
         }
       } else if (hasAnyKey(keys, KEY_BINDINGS.CONFIRM_SELECTION)) {
         const hovered = this.#interaction.getHoveredObject();
         if (hovered && this.#interaction.select(hovered.id)) {
-          this.#syncPumpSelection();
+          this.#syncSelection();
           this.#interactionStatus = `Selected: ${hovered.label}`;
         }
       }
 
-      // Continuous rotation controls (mouse crank hold or keyboard A/D, Left/Right)
       this.#handlePumpRotationControls(input, keys);
+      this.#handlePrismRotationControls(input);
       return;
     }
 
@@ -416,9 +493,8 @@ export class Game {
   #handlePumpRotationControls(input, keys) {
     const selectedPump = this.getPump(this.#interaction.selectedId);
 
-    // 1. Mouse crank hold takes priority when pointer is down over a crank zone
     if (input.isPointerDown && this.#hoveredCrank) {
-      const crankPump = this.getPump(this.#hoveredCrank.pumpId);
+      const crankPump = this.getPump(this.#hoveredCrank.targetId);
       if (crankPump && crankPump.enabled) {
         if (
           this.#holdRotatingPumpId &&
@@ -437,7 +513,6 @@ export class Game {
       }
     }
 
-    // 2. Keyboard hold controls (A/ArrowLeft = CCW, D/ArrowRight = CW)
     const cwHeld = isAnyKeyDown(input, KEY_BINDINGS.ROTATE_CW);
     const ccwHeld = isAnyKeyDown(input, KEY_BINDINGS.ROTATE_CCW);
 
@@ -459,12 +534,10 @@ export class Game {
       return;
     }
 
-    // Stop hold-driven rotation as soon as held controls are released
     if (this.#holdRotatingPumpId) {
       this.#stopHoldRotation();
     }
 
-    // 3. Spacebar toggles continuous rotation on the selected pump
     if (hasAnyKey(keys, KEY_BINDINGS.TOGGLE_PUMP) && selectedPump) {
       if (selectedPump.enabled) {
         const running = selectedPump.toggleRotation(1);
@@ -475,10 +548,56 @@ export class Game {
     }
   }
 
+  #handlePrismRotationControls(input) {
+    this.#activePrismDirection = 0;
+    this.#activePrismId = null;
+
+    if (input.isPointerDown && this.#hoveredCrank) {
+      const crankPrism = this.getPrism(this.#hoveredCrank.targetId);
+      if (crankPrism && crankPrism.enabled) {
+        this.#activePrismId = crankPrism.id;
+        this.#activePrismDirection = this.#hoveredCrank.direction;
+        return;
+      }
+    }
+
+    const selectedPrism = this.getPrism(this.#interaction.selectedId);
+    if (!selectedPrism || !selectedPrism.enabled) {
+      return;
+    }
+
+    const prismCw =
+      isAnyKeyDown(input, KEY_BINDINGS.PRISM_ROTATE_CW) ||
+      isAnyKeyDown(input, KEY_BINDINGS.ROTATE_CW);
+    const prismCcw =
+      isAnyKeyDown(input, KEY_BINDINGS.PRISM_ROTATE_CCW) ||
+      isAnyKeyDown(input, KEY_BINDINGS.ROTATE_CCW);
+
+    if (prismCw !== prismCcw) {
+      this.#activePrismId = selectedPrism.id;
+      this.#activePrismDirection = prismCw ? 1 : -1;
+    }
+  }
+
   #updateGameplay(dt) {
     for (const pump of this.#pumps) {
       pump.update(dt);
     }
+
+    if (this.#activePrismId && this.#activePrismDirection !== 0) {
+      const prism = this.getPrism(this.#activePrismId);
+      if (prism && prism.enabled) {
+        if (this.#activePrismDirection === 1) {
+          prism.rotateClockwise(dt);
+        } else {
+          prism.rotateCounterclockwise(dt);
+        }
+        const deg = Math.round((prism.angle * 180) / Math.PI);
+        this.#interactionStatus = `${prism.label}: Aligned ${deg}°`;
+      }
+    }
+
+    this.#optics.traceBeam();
     this.#waterManager.update(dt, this.#pumps);
   }
 }
