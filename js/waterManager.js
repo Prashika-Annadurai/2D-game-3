@@ -75,9 +75,9 @@ export class WaterManager {
     }
   }
 
-  update(dt, pumps = []) {
+  update(dt, pumps = [], cisterns = []) {
     if (!Number.isFinite(dt) || dt <= 0) {
-      return;
+      return [];
     }
 
     const pumpEntries = pumps.map((pump) => ({
@@ -86,6 +86,7 @@ export class WaterManager {
       geom: getPumpTransportGeometry(pump),
     }));
     const pumpById = new Map(pumpEntries.map((entry) => [entry.pump.id, entry]));
+    const deliveries = [];
 
     for (const parcel of this.#parcels.values()) {
       if (!parcel.active) {
@@ -97,7 +98,21 @@ export class WaterManager {
       } else {
         this.#updateFreeParcel(parcel, dt, pumpEntries);
       }
+
+      if (parcel.active && cisterns.length > 0) {
+        for (const cistern of cisterns) {
+          if (cistern.acceptParcel(parcel, { requireIntake: true })) {
+            deliveries.push({
+              parcelId: parcel.id,
+              cisternId: cistern.id,
+            });
+            break;
+          }
+        }
+      }
     }
+
+    return deliveries;
   }
 
   #updateCapturedParcel(parcel, dt, pumpById) {

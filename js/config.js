@@ -39,6 +39,7 @@ export const KEY_BINDINGS = Object.freeze({
   PRISM_ROTATE_CW: Object.freeze(['KeyE']),
   CONFIRM_SELECTION: Object.freeze(['Enter']),
   CLEAR_SELECTION: Object.freeze(['KeyC', 'Backspace']),
+  RESTART_LEVEL: Object.freeze(['KeyR']),
 });
 
 export const PUMP_DEFAULTS = Object.freeze({
@@ -64,6 +65,15 @@ export const WATER_DEFAULTS = Object.freeze({
   maxTransportSpeed: 160,
   dischargeGravity: 140,
   demoBasinY: 348,
+});
+
+export const CISTERN_DEFAULTS = Object.freeze({
+  defaultWidth: 72,
+  defaultHeight: 64,
+  defaultCapacity: 3,
+  intakePaddingX: 8,
+  intakeHeight: 34,
+  deliveryFlashDuration: 0.65,
 });
 
 export const GAME_IDENTITY = Object.freeze({
