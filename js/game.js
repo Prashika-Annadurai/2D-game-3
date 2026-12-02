@@ -1,6 +1,7 @@
 import {
   CAMPAIGN_LAYOUT,
   GAME_STATES,
+  HUD_LAYOUT,
   KEY_BINDINGS,
   MAX_DELTA_TIME,
   MENU_LAYOUT,
@@ -68,6 +69,9 @@ export class Game {
   #effects = new EffectsManager();
   #prevWindPhase = null;
   #sparkCooldown = 0;
+  #showControlGuide = false;
+  #reducedMotion = false;
+  #hoveredHudButton = null; // 'mute' | 'help' | null
   #campaign;
   #campaignUi = {
     cursorLevel: 1,
@@ -162,6 +166,28 @@ export class Game {
 
   get effects() {
     return this.#effects;
+  }
+
+  get showControlGuide() {
+    return this.#showControlGuide;
+  }
+
+  get reducedMotion() {
+    return this.#reducedMotion;
+  }
+
+  get hoveredHudButton() {
+    return this.#hoveredHudButton;
+  }
+
+  setReducedMotion(enabled) {
+    this.#reducedMotion = Boolean(enabled);
+    return this.#reducedMotion;
+  }
+
+  toggleControlGuide() {
+    this.#showControlGuide = !this.#showControlGuide;
+    return this.#showControlGuide;
   }
 
   get campaignUi() {
@@ -297,6 +323,8 @@ export class Game {
 
   openCampaignSelect() {
     this.#isStartHovered = false;
+    this.#showControlGuide = false;
+    this.#hoveredHudButton = null;
     this.#stopHoldRotation();
     this.#activePrismDirection = 0;
     this.#activePrismId = null;
@@ -542,6 +570,23 @@ export class Game {
     }
 
     if (this.#state === GAME_STATES.PLAYING) {
+      if (hasAnyKey(keys, KEY_BINDINGS.HELP_TOGGLE)) {
+        this.toggleControlGuide();
+        this.#audio.playSfx('uiSelect');
+        return;
+      }
+
+      if (this.#showControlGuide) {
+        if (
+          hasAnyKey(keys, KEY_BINDINGS.PAUSE_TOGGLE) ||
+          clicks.length > 0
+        ) {
+          this.#showControlGuide = false;
+          this.#audio.playSfx('uiSelect');
+        }
+        return;
+      }
+
       if (hasAnyKey(keys, KEY_BINDINGS.PAUSE_TOGGLE)) {
         this.pause();
         return;
@@ -551,10 +596,24 @@ export class Game {
         return;
       }
 
+      this.#hoveredHudButton = pointer.inside
+        ? this.#hitTestHudButtons(pointer)
+        : null;
       this.#hoveredCrank = pointer.inside ? this.#findCrankHit(pointer) : null;
 
       const remainingClicks = [];
       for (const click of clicks) {
+        const hudHit = this.#hitTestHudButtons(click);
+        if (hudHit === 'mute') {
+          this.#audio.toggleMute();
+          this.#audio.playSfx('uiSelect');
+          continue;
+        }
+        if (hudHit === 'help') {
+          this.toggleControlGuide();
+          this.#audio.playSfx('uiSelect');
+          return;
+        }
         const crankHit = this.#findCrankHit(click);
         if (crankHit) {
           this.#interaction.select(crankHit.targetId);
@@ -708,7 +767,13 @@ export class Game {
     else if (keys.includes('ArrowUp') || keys.includes('KeyW')) delta = -5;
     else if (keys.includes('ArrowDown') || keys.includes('KeyS')) delta = 5;
 
-    if (delta !== 0) {
+    if (keys.includes('Home')) {
+      this.#campaignUi.cursorLevel = 1;
+      this.#updateCampaignFeedback(1);
+    } else if (keys.includes('End')) {
+      this.#campaignUi.cursorLevel = TOTAL_LEVELS;
+      this.#updateCampaignFeedback(TOTAL_LEVELS);
+    } else if (delta !== 0) {
       const next = Math.max(
         1,
         Math.min(TOTAL_LEVELS, this.#campaignUi.cursorLevel + delta)
@@ -720,6 +785,16 @@ export class Game {
     if (hasAnyKey(keys, KEY_BINDINGS.START_GAME)) {
       this.startCampaignLevel(this.#campaignUi.cursorLevel);
     }
+  }
+
+  #hitTestHudButtons(point) {
+    if (isPointInRect(point, HUD_LAYOUT.muteButton)) {
+      return 'mute';
+    }
+    if (isPointInRect(point, HUD_LAYOUT.helpButton)) {
+      return 'help';
+    }
+    return null;
   }
 
   #hitTestCampaignUi(point) {

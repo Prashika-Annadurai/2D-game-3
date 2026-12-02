@@ -37,6 +37,11 @@ export const CAMPAIGN_LAYOUT = Object.freeze({
   playButton: Object.freeze({ x: 794, y: 534, width: 160, height: 40 }),
 });
 
+export const HUD_LAYOUT = Object.freeze({
+  muteButton: Object.freeze({ x: 822, y: 10, width: 76, height: 28 }),
+  helpButton: Object.freeze({ x: 904, y: 10, width: 78, height: 28 }),
+});
+
 export const INTERACTION_STATES = Object.freeze({
   NORMAL: 'NORMAL',
   HOVERED: 'HOVERED',
@@ -61,6 +66,7 @@ export const KEY_BINDINGS = Object.freeze({
   NEXT_LEVEL: Object.freeze(['KeyN']),
   OPEN_CAMPAIGN: Object.freeze(['KeyL']),
   MUTE_TOGGLE: Object.freeze(['KeyV']),
+  HELP_TOGGLE: Object.freeze(['KeyH', 'F1']),
 });
 
 export const PUMP_DEFAULTS = Object.freeze({

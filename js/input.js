@@ -6,6 +6,7 @@ const PREVENT_DEFAULT_KEYS = new Set([
   'ArrowDown',
   'ArrowLeft',
   'ArrowRight',
+  'F1',
 ]);
 
 /**
