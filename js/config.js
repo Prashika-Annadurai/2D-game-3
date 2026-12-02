@@ -60,6 +60,7 @@ export const KEY_BINDINGS = Object.freeze({
   RESTART_LEVEL: Object.freeze(['KeyR']),
   NEXT_LEVEL: Object.freeze(['KeyN']),
   OPEN_CAMPAIGN: Object.freeze(['KeyL']),
+  MUTE_TOGGLE: Object.freeze(['KeyV']),
 });
 
 export const PUMP_DEFAULTS = Object.freeze({
@@ -120,6 +121,16 @@ export const TOKEN_DEFAULTS = Object.freeze({
   friction: 55,
   fallOutY: 620,
   respawnDelay: 1.8,
+});
+
+export const AUDIO_DEFAULTS = Object.freeze({
+  masterVolume: 0.45,
+  ambienceVolume: 0.14,
+});
+
+export const EFFECTS_DEFAULTS = Object.freeze({
+  maxParticles: 180,
+  maxRings: 24,
 });
 
 export const GAME_IDENTITY = Object.freeze({
