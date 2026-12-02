@@ -72,11 +72,11 @@ export class Renderer {
         'Machinery halted. Press P or Esc to resume, or M for Menu.'
       );
     } else if (game.state === GAME_STATES.LEVEL_COMPLETE) {
-      this.#drawOverlayModal(
-        ctx,
-        'CISTERN FILLED',
-        'Level complete state ready. Press M to return to Menu.'
-      );
+      const progress = game.objective?.getProgress?.();
+      const summary = progress
+        ? `Delivered ${progress.delivered} / ${progress.required} water parcels! Press R / Enter to replay, or M for Menu.`
+        : 'Objective complete! Press R / Enter to replay, or M for Menu.';
+      this.#drawOverlayModal(ctx, 'OBJECTIVE COMPLETE', summary);
     } else if (game.state === GAME_STATES.GAME_OVER) {
       this.#drawOverlayModal(
         ctx,
@@ -193,11 +193,14 @@ export class Renderer {
     ctx.textBaseline = 'middle';
     ctx.fillText(GAME_IDENTITY.TITLE, 24, 24);
 
+    const progress = game.objective?.getProgress?.();
+    const objectiveText = progress ? progress.label : 'DELIVER WATER: 0 / 3';
+
     ctx.font = `14px ${FONTS.mono}`;
-    ctx.fillStyle = PALETTE.textPrimary;
+    ctx.fillStyle = progress?.completed ? '#8ae4f2' : PALETTE.textPrimary;
     ctx.textAlign = 'center';
     ctx.fillText(
-      `LEVEL ${game.currentLevel} / ${game.totalLevels}   |   TIME ${game.playTime.toFixed(1)}s`,
+      `LEVEL ${game.currentLevel} / ${game.totalLevels}   |   ${objectiveText}   |   TIME ${game.playTime.toFixed(1)}s`,
       CANVAS_WIDTH / 2,
       24
     );
@@ -205,10 +208,11 @@ export class Renderer {
     ctx.font = `13px ${FONTS.ui}`;
     ctx.fillStyle = PALETTE.textSecondary;
     ctx.textAlign = 'right';
-    ctx.fillText('P / Esc: Pause', CANVAS_WIDTH - 24, 24);
+    ctx.fillText('R: Reset • P/Esc: Pause', CANVAS_WIDTH - 24, 24);
 
     this.#drawOpticalBeam(ctx, game.optics);
     this.#drawPumpWaterPorts(ctx, game.pumps ?? []);
+    this.#drawCisterns(ctx, game.cisterns ?? []);
     this.#drawScrewPumps(ctx, game);
     this.#drawWaterParcels(ctx, game.waterManager?.getParcels?.() ?? []);
     this.#drawPrisms(ctx, game);
@@ -717,6 +721,93 @@ export class Renderer {
     ctx.fillStyle = active ? PALETTE.beaconCore : PALETTE.textPrimary;
     ctx.fillText(label, rect.x + rect.width / 2, rect.y + rect.height / 2 + 0.5);
     ctx.restore();
+  }
+
+  #drawCisterns(ctx, cisterns) {
+    for (const cistern of cisterns) {
+      const state = cistern.getState();
+      const { x, y, width, height, fillRatio, isFull, deliveryFlashTimer } = state;
+      const flashing = deliveryFlashTimer > 0;
+
+      ctx.save();
+
+      // Receiving inlet funnel at top mouth
+      const inlet = cistern.getIntakeRegion();
+      ctx.fillStyle = flashing
+        ? 'rgba(110, 231, 245, 0.28)'
+        : 'rgba(20, 96, 122, 0.2)';
+      ctx.strokeStyle = isFull
+        ? PALETTE.brassBright
+        : flashing
+          ? '#d8fbff'
+          : 'rgba(110, 231, 245, 0.45)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(inlet.x, y - 6);
+      ctx.lineTo(x + 4, y + 2);
+      ctx.lineTo(x + width - 4, y + 2);
+      ctx.lineTo(inlet.x + inlet.width, y - 6);
+      ctx.stroke();
+
+      // Cistern tank body
+      ctx.fillStyle = 'rgba(8, 23, 34, 0.88)';
+      ctx.strokeStyle = flashing
+        ? '#8ae4f2'
+        : isFull
+          ? PALETTE.brassBright
+          : PALETTE.brassMid;
+      ctx.lineWidth = flashing || isFull ? 2.5 : 2;
+      this.#roundRect(ctx, x, y, width, height, 6);
+      ctx.fill();
+
+      // Clipped rising water level inside cistern
+      if (fillRatio > 0) {
+        ctx.save();
+        this.#roundRect(ctx, x + 3, y + 3, width - 6, height - 6, 4);
+        ctx.clip();
+
+        const waterH = (height - 6) * fillRatio;
+        const waterY = y + height - 3 - waterH;
+        ctx.fillStyle = flashing ? '#38cbe8' : '#1f89a8';
+        ctx.fillRect(x + 3, waterY, width - 6, waterH);
+
+        ctx.fillStyle = 'rgba(196, 250, 255, 0.55)';
+        ctx.fillRect(x + 3, waterY, width - 6, 3);
+        ctx.restore();
+      }
+
+      // Tank outer frame & brass rim
+      ctx.strokeStyle = flashing
+        ? '#8ae4f2'
+        : isFull
+          ? PALETTE.brassBright
+          : PALETTE.brassMid;
+      ctx.lineWidth = flashing || isFull ? 2.5 : 2;
+      this.#roundRect(ctx, x, y, width, height, 6);
+      ctx.stroke();
+
+      // Capacity counter inside tank
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = `bold 13px ${FONTS.mono}`;
+      ctx.fillStyle = PALETTE.textPrimary;
+      ctx.fillText(
+        `${state.storedCount}/${state.capacity}`,
+        x + width / 2,
+        y + height / 2
+      );
+
+      // Name & status below tank
+      ctx.font = `bold 11.5px ${FONTS.ui}`;
+      ctx.fillStyle = isFull ? PALETTE.brassBright : PALETTE.textSecondary;
+      ctx.fillText(
+        isFull ? `${state.name} • FULL` : state.name,
+        x + width / 2,
+        y + height + 14
+      );
+
+      ctx.restore();
+    }
   }
 
   #drawOverlayModal(ctx, heading, bodyText) {

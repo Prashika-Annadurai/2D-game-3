@@ -7,7 +7,9 @@ import {
   TOTAL_LEVELS,
 } from './config.js';
 import { BeaconPrism, OpticalSystem } from './beaconPrism.js';
+import { Cistern } from './cistern.js';
 import { InteractionManager, hitTestBounds } from './interaction.js';
+import { ObjectiveManager } from './objectiveManager.js';
 import { ScrewPump } from './screwPump.js';
 import { WaterManager, getPumpTransportGeometry } from './waterManager.js';
 import { WaterParcel } from './waterParcel.js';
@@ -79,6 +81,29 @@ function createDemoPrisms() {
   ];
 }
 
+function createDemoCisterns() {
+  return [
+    new Cistern({
+      id: 'cistern-west',
+      name: 'CISTERN A',
+      x: 514,
+      y: 214,
+      width: 72,
+      height: 64,
+      capacity: 3,
+    }),
+    new Cistern({
+      id: 'cistern-east',
+      name: 'CISTERN B',
+      x: 834,
+      y: 214,
+      width: 72,
+      height: 64,
+      capacity: 3,
+    }),
+  ];
+}
+
 /**
  * Authoritative game-state controller and update orchestrator.
  */
@@ -93,6 +118,9 @@ export class Game {
   #pumpsById = new Map();
   #waterManager = new WaterManager();
   #optics = new OpticalSystem();
+  #cisterns = [];
+  #cisternsById = new Map();
+  #objective = new ObjectiveManager({ requiredDeliveries: 3 });
   #holdRotatingPumpId = null;
   #activePrismDirection = 0; // -1 | 0 | 1 for selected prism rotation
   #activePrismId = null;
@@ -150,6 +178,14 @@ export class Game {
     return this.#optics.getPrisms();
   }
 
+  get cisterns() {
+    return [...this.#cisterns];
+  }
+
+  get objective() {
+    return this.#objective;
+  }
+
   get hoveredCrank() {
     return this.#hoveredCrank ? { ...this.#hoveredCrank } : null;
   }
@@ -164,6 +200,10 @@ export class Game {
 
   getPrism(id) {
     return this.#optics.getPrism(id);
+  }
+
+  getCistern(id) {
+    return this.#cisternsById.get(id) ?? null;
   }
 
   setState(nextState) {
@@ -183,11 +223,17 @@ export class Game {
 
   startGame() {
     this.#currentLevel = 1;
+    this.restartCurrent();
+  }
+
+  restartCurrent() {
     this.#playTime = 0;
     this.#isStartHovered = false;
     this.#resetPumps();
     this.#waterManager.reset();
     this.#optics.reset();
+    this.#resetCisterns();
+    this.#objective.reset();
     this.#interaction.reset();
     this.#syncSelection();
     this.#hoveredCrank = null;
@@ -195,7 +241,7 @@ export class Game {
     this.#activePrismDirection = 0;
     this.#activePrismId = null;
     this.#interactionStatus =
-      'Click a pump or prism to select. Pumps: A/D or Space • Prisms: Q/E or crank buttons.';
+      'Lift 3 water parcels into the upper cisterns. Pumps: A/D or Space • R: Reset';
     this.setState(GAME_STATES.PLAYING);
   }
 
@@ -240,6 +286,8 @@ export class Game {
     this.#resetPumps();
     this.#waterManager.reset();
     this.#optics.reset();
+    this.#resetCisterns();
+    this.#objective.reset();
     this.setState(GAME_STATES.MENU);
   }
 
@@ -253,6 +301,8 @@ export class Game {
     this.#resetPumps();
     this.#waterManager.reset();
     this.#optics.reset();
+    this.#resetCisterns();
+    this.#objective.reset();
   }
 
   /**
@@ -305,6 +355,19 @@ export class Game {
         priority: 2,
         enabled: prism.enabled,
       });
+    }
+
+    this.#cisterns = createDemoCisterns();
+    this.#cisternsById.clear();
+    for (const cistern of this.#cisterns) {
+      this.#cisternsById.set(cistern.id, cistern);
+    }
+    this.#objective.setCisterns(this.#cisterns);
+  }
+
+  #resetCisterns() {
+    for (const cistern of this.#cisterns) {
+      cistern.reset();
     }
   }
 
@@ -413,6 +476,10 @@ export class Game {
         this.pause();
         return;
       }
+      if (hasAnyKey(keys, KEY_BINDINGS.RESTART_LEVEL)) {
+        this.restartCurrent();
+        return;
+      }
 
       this.#hoveredCrank = pointer.inside ? this.#findCrankHit(pointer) : null;
 
@@ -474,16 +541,27 @@ export class Game {
     if (this.#state === GAME_STATES.PAUSED) {
       if (hasAnyKey(keys, KEY_BINDINGS.PAUSE_TOGGLE)) {
         this.resume();
+      } else if (hasAnyKey(keys, KEY_BINDINGS.RESTART_LEVEL)) {
+        this.restartCurrent();
       } else if (hasAnyKey(keys, KEY_BINDINGS.RETURN_TO_MENU)) {
         this.returnToMenu();
       }
       return;
     }
 
-    if (
-      this.#state === GAME_STATES.LEVEL_COMPLETE ||
-      this.#state === GAME_STATES.GAME_OVER
-    ) {
+    if (this.#state === GAME_STATES.LEVEL_COMPLETE) {
+      if (
+        hasAnyKey(keys, KEY_BINDINGS.RESTART_LEVEL) ||
+        hasAnyKey(keys, KEY_BINDINGS.START_GAME)
+      ) {
+        this.restartCurrent();
+      } else if (hasAnyKey(keys, KEY_BINDINGS.RETURN_TO_MENU)) {
+        this.returnToMenu();
+      }
+      return;
+    }
+
+    if (this.#state === GAME_STATES.GAME_OVER) {
       if (hasAnyKey(keys, KEY_BINDINGS.RETURN_TO_MENU)) {
         this.returnToMenu();
       }
@@ -598,6 +676,30 @@ export class Game {
     }
 
     this.#optics.traceBeam();
-    this.#waterManager.update(dt, this.#pumps);
+
+    for (const cistern of this.#cisterns) {
+      cistern.update(dt);
+    }
+
+    const deliveries = this.#waterManager.update(
+      dt,
+      this.#pumps,
+      this.#cisterns
+    );
+
+    if (deliveries.length > 0) {
+      const completed = this.#objective.syncFromCisterns();
+      const progress = this.#objective.getProgress();
+      const last = deliveries[deliveries.length - 1];
+      const cistern = this.getCistern(last.cisternId);
+      this.#interactionStatus = `Delivered to ${cistern?.name ?? last.cisternId} (${progress.delivered}/${progress.required})`;
+
+      if (completed) {
+        this.#stopHoldRotation();
+        this.#activePrismDirection = 0;
+        this.#activePrismId = null;
+        this.setState(GAME_STATES.LEVEL_COMPLETE);
+      }
+    }
   }
 }
