@@ -16,10 +16,18 @@ export class InputManager {
   #canvas;
   #window;
   #initialized = false;
-  #pointer = { x: CANVAS_WIDTH / 2, y: CANVAS_HEIGHT / 2, inside: false, down: false };
+  #pointer = {
+    x: CANVAS_WIDTH / 2,
+    y: CANVAS_HEIGHT / 2,
+    inside: false,
+    down: false,
+    moved: false,
+  };
   #keysDown = new Set();
   #queuedKeys = [];
+  #queuedKeyReleases = [];
   #queuedClicks = [];
+  #queuedReleases = [];
 
   #onMouseMove;
   #onMouseDown;
@@ -39,6 +47,7 @@ export class InputManager {
     this.#onMouseLeave = () => {
       this.#pointer.inside = false;
       this.#pointer.down = false;
+      this.#pointer.moved = false;
     };
     this.#onKeyDown = (event) => this.#handleKeyDown(event);
     this.#onKeyUp = (event) => this.#handleKeyUp(event);
@@ -51,6 +60,10 @@ export class InputManager {
 
   get pointer() {
     return { ...this.#pointer };
+  }
+
+  get isPointerDown() {
+    return this.#pointer.down;
   }
 
   init() {
@@ -92,14 +105,19 @@ export class InputManager {
     }
 
     this.#clearHeldState();
-    this.#queuedKeys.length = 0;
-    this.#queuedClicks.length = 0;
+    this.clearTransientQueues();
     this.#initialized = false;
     return true;
   }
 
   isKeyDown(code) {
     return this.#keysDown.has(code);
+  }
+
+  consumePointerMoved() {
+    const moved = this.#pointer.moved;
+    this.#pointer.moved = false;
+    return moved;
   }
 
   consumeClicks() {
@@ -109,11 +127,33 @@ export class InputManager {
     return this.#queuedClicks.splice(0, this.#queuedClicks.length);
   }
 
+  consumeReleases() {
+    if (this.#queuedReleases.length === 0) {
+      return [];
+    }
+    return this.#queuedReleases.splice(0, this.#queuedReleases.length);
+  }
+
   consumeKeys() {
     if (this.#queuedKeys.length === 0) {
       return [];
     }
     return this.#queuedKeys.splice(0, this.#queuedKeys.length);
+  }
+
+  consumeKeyReleases() {
+    if (this.#queuedKeyReleases.length === 0) {
+      return [];
+    }
+    return this.#queuedKeyReleases.splice(0, this.#queuedKeyReleases.length);
+  }
+
+  clearTransientQueues() {
+    this.#queuedKeys.length = 0;
+    this.#queuedKeyReleases.length = 0;
+    this.#queuedClicks.length = 0;
+    this.#queuedReleases.length = 0;
+    this.#pointer.moved = false;
   }
 
   toLogicalPoint(clientX, clientY) {
@@ -134,6 +174,7 @@ export class InputManager {
     this.#pointer.x = point.x;
     this.#pointer.y = point.y;
     this.#pointer.inside = true;
+    this.#pointer.moved = true;
   }
 
   #handleMouseDown(event) {
@@ -149,27 +190,35 @@ export class InputManager {
   }
 
   #handleMouseUp(event) {
-    if (event.button === 0) {
-      this.#pointer.down = false;
+    if (event.button !== 0) {
+      return;
     }
+    const point = this.toLogicalPoint(event.clientX, event.clientY);
+    this.#pointer.x = point.x;
+    this.#pointer.y = point.y;
+    this.#pointer.down = false;
+    this.#queuedReleases.push({ x: point.x, y: point.y, button: event.button });
   }
 
   #handleKeyDown(event) {
     if (PREVENT_DEFAULT_KEYS.has(event.code)) {
       event.preventDefault();
     }
-    if (!event.repeat) {
+    if (!event.repeat && !this.#keysDown.has(event.code)) {
       this.#queuedKeys.push(event.code);
     }
     this.#keysDown.add(event.code);
   }
 
   #handleKeyUp(event) {
-    this.#keysDown.delete(event.code);
+    if (this.#keysDown.delete(event.code)) {
+      this.#queuedKeyReleases.push(event.code);
+    }
   }
 
   #clearHeldState() {
     this.#keysDown.clear();
     this.#pointer.down = false;
+    this.#pointer.moved = false;
   }
 }

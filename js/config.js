@@ -19,6 +19,23 @@ export const GAME_STATES = Object.freeze({
   GAME_OVER: 'GAME_OVER',
 });
 
+export const INTERACTION_STATES = Object.freeze({
+  NORMAL: 'NORMAL',
+  HOVERED: 'HOVERED',
+  SELECTED: 'SELECTED',
+  DISABLED: 'DISABLED',
+});
+
+export const KEY_BINDINGS = Object.freeze({
+  START_GAME: Object.freeze(['Enter', 'Space']),
+  PAUSE_TOGGLE: Object.freeze(['KeyP', 'Escape']),
+  RETURN_TO_MENU: Object.freeze(['KeyM']),
+  NAV_PREV: Object.freeze(['ArrowLeft', 'ArrowUp']),
+  NAV_NEXT: Object.freeze(['ArrowRight', 'ArrowDown']),
+  CONFIRM_SELECTION: Object.freeze(['Enter', 'Space']),
+  CLEAR_SELECTION: Object.freeze(['KeyC', 'Backspace']),
+});
+
 export const GAME_IDENTITY = Object.freeze({
   TITLE: 'BEACON & BRINE',
   SUBTITLE: 'Master the Lighthouse. Lift the Tides.',
