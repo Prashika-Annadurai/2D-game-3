@@ -90,7 +90,7 @@ export class Renderer {
     const menuHover = game.state === GAME_STATES.MENU && game.isStartHovered;
     const playHover =
       game.state === GAME_STATES.PLAYING &&
-      game.interaction?.hoveredId !== null;
+      (game.interaction?.hoveredId !== null || game.hoveredCrank !== null);
     this.#canvas.style.cursor = menuHover || playHover ? 'pointer' : 'default';
   }
 
@@ -204,10 +204,10 @@ export class Renderer {
     ctx.textAlign = 'right';
     ctx.fillText('P / Esc: Pause', CANVAS_WIDTH - 24, 24);
 
-    this.#drawInteractionDemo(ctx, game);
+    this.#drawScrewPumps(ctx, game);
 
     // Compact bottom status banner showing live interaction state and controls
-    const bannerW = 680;
+    const bannerW = 720;
     const bannerH = 44;
     const bannerX = (CANVAS_WIDTH - bannerW) / 2;
     const bannerY = CANVAS_HEIGHT - 64;
@@ -220,83 +220,223 @@ export class Renderer {
     ctx.stroke();
 
     ctx.textAlign = 'center';
-    ctx.font = `13px ${FONTS.ui}`;
+    ctx.font = `12.5px ${FONTS.ui}`;
     ctx.fillStyle = PALETTE.textPrimary;
     ctx.fillText(
-      `${game.interactionStatus}   |   Arrows: Nav • Enter/Space: Confirm • C: Clear`,
+      `${game.interactionStatus}   |   A/D or ←/→: Rotate • Space: Toggle • ↑/↓: Switch`,
       CANVAS_WIDTH / 2,
       bannerY + bannerH / 2 + 1
     );
   }
 
-  #drawInteractionDemo(ctx, game) {
-    const items = game.interaction?.getInteractables?.() ?? [];
-    for (const item of items) {
-      const state = game.interaction.getObjectState(item.id);
-      const { x, y, width, height } = item.bounds;
+  #drawScrewPumps(ctx, game) {
+    const pumps = game.pumps ?? [];
+    const hoveredCrank = game.hoveredCrank;
 
+    for (const pump of pumps) {
+      const interactionState =
+        game.interaction?.getObjectState(pump.id) ?? INTERACTION_STATES.NORMAL;
+      this.#drawScrewPumpAssembly(ctx, pump, interactionState, hoveredCrank);
+    }
+  }
+
+  #drawScrewPumpAssembly(ctx, pump, interactionState, hoveredCrank) {
+    const bounds = pump.getBounds();
+    const isSelected = interactionState === INTERACTION_STATES.SELECTED;
+    const isHovered = interactionState === INTERACTION_STATES.HOVERED;
+    const isDisabled = interactionState === INTERACTION_STATES.DISABLED;
+
+    // Selection / hover halo frame around pump bounds
+    if (isSelected || isHovered) {
       ctx.save();
-      if (state === INTERACTION_STATES.SELECTED) {
-        ctx.fillStyle = 'rgba(33, 93, 104, 0.92)';
-        ctx.strokeStyle = PALETTE.brassBright;
-        ctx.lineWidth = 2.5;
-      } else if (state === INTERACTION_STATES.HOVERED) {
-        ctx.fillStyle = 'rgba(24, 74, 84, 0.9)';
-        ctx.strokeStyle = PALETTE.seaFoam;
-        ctx.lineWidth = 2;
-      } else if (state === INTERACTION_STATES.DISABLED) {
-        ctx.fillStyle = 'rgba(12, 27, 38, 0.65)';
-        ctx.strokeStyle = 'rgba(120, 148, 160, 0.35)';
-        ctx.lineWidth = 1.5;
-        ctx.setLineDash([4, 4]);
-      } else {
-        ctx.fillStyle = PALETTE.panelBg;
-        ctx.strokeStyle = PALETTE.brassMid;
-        ctx.lineWidth = 1.5;
-      }
-
-      this.#roundRect(ctx, x, y, width, height, 6);
-      ctx.fill();
+      ctx.strokeStyle = isSelected ? PALETTE.brassBright : PALETTE.seaFoam;
+      ctx.lineWidth = isSelected ? 2 : 1.5;
+      ctx.setLineDash(isSelected ? [] : [6, 4]);
+      this.#roundRect(ctx, bounds.x, bounds.y, bounds.width, bounds.height, 8);
       ctx.stroke();
-      ctx.setLineDash([]);
-
-      // Brass corner rivets on active nodes
-      if (state !== INTERACTION_STATES.DISABLED) {
-        ctx.fillStyle =
-          state === INTERACTION_STATES.SELECTED
-            ? PALETTE.brassBright
-            : PALETTE.copper;
-        for (const [rx, ry] of [
-          [x + 8, y + 8],
-          [x + width - 8, y + 8],
-          [x + 8, y + height - 8],
-          [x + width - 8, y + height - 8],
-        ]) {
-          ctx.beginPath();
-          ctx.arc(rx, ry, 2.2, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      }
-
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.font = `bold 14px ${FONTS.ui}`;
-      ctx.fillStyle =
-        state === INTERACTION_STATES.DISABLED
-          ? PALETTE.textMuted
-          : PALETTE.textPrimary;
-      ctx.fillText(item.label, x + width / 2, y + height / 2 - 12);
-
-      ctx.font = `12px ${FONTS.mono}`;
-      ctx.fillStyle =
-        state === INTERACTION_STATES.SELECTED
-          ? PALETTE.brassBright
-          : state === INTERACTION_STATES.HOVERED
-            ? PALETTE.seaFoam
-            : PALETTE.textMuted;
-      ctx.fillText(`[${state}]`, x + width / 2, y + height / 2 + 14);
       ctx.restore();
     }
+
+    // Main rotated screw-pump body
+    const halfL = pump.length / 2;
+    const r = pump.radius;
+    const casingW = pump.length;
+    const casingH = r * 2;
+
+    ctx.save();
+    ctx.translate(pump.x, pump.y);
+    ctx.rotate(pump.tiltAngle);
+
+    if (isDisabled) {
+      ctx.globalAlpha = 0.52;
+    }
+
+    // Outer protective trough / casing
+    ctx.fillStyle = '#0a1e2b';
+    ctx.strokeStyle = isSelected
+      ? PALETTE.brassBright
+      : isHovered
+        ? PALETTE.seaFoam
+        : PALETTE.brassMid;
+    ctx.lineWidth = isSelected ? 2.5 : 2;
+    this.#roundRect(ctx, -halfL, -r, casingW, casingH, 6);
+    ctx.fill();
+    ctx.stroke();
+
+    // Clipped helical screw flights rotating around central shaft
+    ctx.save();
+    this.#roundRect(ctx, -halfL + 4, -r + 3, casingW - 8, casingH - 6, 4);
+    ctx.clip();
+
+    const pitch = 30;
+    const phaseShift = (pump.angle / (Math.PI * 2)) * pitch;
+
+    // Back-side darker flights
+    ctx.strokeStyle = PALETTE.brassDark;
+    ctx.lineWidth = 6;
+    for (let x = -halfL - pitch; x <= halfL + pitch * 2; x += pitch) {
+      const fx = x + phaseShift;
+      ctx.beginPath();
+      ctx.moveTo(fx - 7, r - 4);
+      ctx.lineTo(fx + 7, -r + 4);
+      ctx.stroke();
+    }
+
+    // Central rotating shaft
+    ctx.fillStyle = PALETTE.brassMid;
+    ctx.fillRect(-halfL, -4.5, casingW, 9);
+    ctx.fillStyle = PALETTE.brassBright;
+    ctx.fillRect(-halfL, -2, casingW, 2.5);
+
+    // Front-side bright copper/brass flights
+    ctx.strokeStyle = isSelected ? PALETTE.brassBright : PALETTE.copperBright;
+    ctx.lineWidth = 5.5;
+    for (let x = -halfL - pitch; x <= halfL + pitch * 2; x += pitch) {
+      const fx = x + phaseShift;
+      ctx.beginPath();
+      ctx.moveTo(fx - 7, -r + 4);
+      ctx.lineTo(fx + 7, r - 4);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Supporting end bearings with rivets
+    for (const endX of [-halfL - 2, halfL - 10]) {
+      ctx.fillStyle = PALETTE.copper;
+      ctx.strokeStyle = PALETTE.brassDark;
+      ctx.lineWidth = 1.5;
+      this.#roundRect(ctx, endX, -r - 3, 12, casingH + 6, 3);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = PALETTE.brassBright;
+      ctx.beginPath();
+      ctx.arc(endX + 6, -r + 5, 1.8, 0, Math.PI * 2);
+      ctx.arc(endX + 6, r - 5, 1.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Rotating input crank wheel at the drive end
+    const wheelX = halfL + 16;
+    const wheelR = 14;
+    ctx.save();
+    ctx.translate(wheelX, 0);
+    ctx.rotate(pump.angle);
+
+    ctx.strokeStyle = isSelected ? PALETTE.brassBright : PALETTE.brassMid;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(0, 0, wheelR, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(-wheelR, 0);
+    ctx.lineTo(wheelR, 0);
+    ctx.moveTo(0, -wheelR);
+    ctx.lineTo(0, wheelR);
+    ctx.stroke();
+
+    ctx.fillStyle = PALETTE.copperBright;
+    ctx.beginPath();
+    ctx.arc(wheelR - 2, 0, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    ctx.restore();
+
+    // Pump label & mechanical status header above bounds
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `bold 13px ${FONTS.ui}`;
+    ctx.fillStyle = isSelected
+      ? PALETTE.brassBright
+      : isDisabled
+        ? PALETTE.textMuted
+        : PALETTE.textPrimary;
+    ctx.fillText(pump.label, pump.x, bounds.y - 24);
+
+    const dirLabel = pump.isRotating
+      ? pump.direction === 1
+        ? 'CW ↻'
+        : 'CCW ↺'
+      : isDisabled
+        ? 'DISABLED'
+        : isSelected
+          ? 'SELECTED • IDLE'
+          : 'IDLE';
+    ctx.font = `11.5px ${FONTS.mono}`;
+    ctx.fillStyle = pump.isRotating
+      ? PALETTE.seaFoam
+      : isSelected
+        ? PALETTE.brassBright
+        : PALETTE.textSecondary;
+    ctx.fillText(dirLabel, pump.x, bounds.y - 9);
+    ctx.restore();
+
+    // Dedicated mouse crank buttons (CCW / CW) below bounds
+    const zones = pump.getControlZones();
+    this.#drawCrankButton(
+      ctx,
+      zones.ccw,
+      '↺ CCW',
+      pump.enabled,
+      hoveredCrank?.pumpId === pump.id && hoveredCrank?.direction === -1,
+      pump.isRotating && pump.direction === -1
+    );
+    this.#drawCrankButton(
+      ctx,
+      zones.cw,
+      'CW ↻',
+      pump.enabled,
+      hoveredCrank?.pumpId === pump.id && hoveredCrank?.direction === 1,
+      pump.isRotating && pump.direction === 1
+    );
+  }
+
+  #drawCrankButton(ctx, rect, label, enabled, hovered, active) {
+    ctx.save();
+    if (!enabled) {
+      ctx.globalAlpha = 0.45;
+    }
+    ctx.fillStyle = active
+      ? '#215d68'
+      : hovered
+        ? '#1a4d58'
+        : 'rgba(8, 23, 34, 0.88)';
+    ctx.strokeStyle = active || hovered ? PALETTE.brassBright : PALETTE.brassMid;
+    ctx.lineWidth = active || hovered ? 2 : 1.5;
+
+    this.#roundRect(ctx, rect.x, rect.y, rect.width, rect.height, 4);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `bold 11.5px ${FONTS.ui}`;
+    ctx.fillStyle = active ? PALETTE.beaconCore : PALETTE.textPrimary;
+    ctx.fillText(label, rect.x + rect.width / 2, rect.y + rect.height / 2 + 0.5);
+    ctx.restore();
   }
 
   #drawOverlayModal(ctx, heading, bodyText) {
