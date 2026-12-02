@@ -48,6 +48,22 @@ export const PUMP_DEFAULTS = Object.freeze({
   defaultTiltAngle: -0.46,
 });
 
+export const WATER_PARCEL_STATES = Object.freeze({
+  STATIONARY: 'STATIONARY',
+  CAPTURED: 'CAPTURED',
+  TRANSPORTING: 'TRANSPORTING',
+  DISCHARGED: 'DISCHARGED',
+});
+
+export const WATER_DEFAULTS = Object.freeze({
+  defaultRadius: 9,
+  intakeCaptureRadius: 34,
+  transportPitchFactor: 18,
+  maxTransportSpeed: 160,
+  dischargeGravity: 140,
+  demoBasinY: 348,
+});
+
 export const GAME_IDENTITY = Object.freeze({
   TITLE: 'BEACON & BRINE',
   SUBTITLE: 'Master the Lighthouse. Lift the Tides.',
