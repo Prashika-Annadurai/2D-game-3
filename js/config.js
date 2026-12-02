@@ -41,15 +41,6 @@ export const KEY_BINDINGS = Object.freeze({
   CLEAR_SELECTION: Object.freeze(['KeyC', 'Backspace']),
 });
 
-export const OPTICS_DEFAULTS = Object.freeze({
-  sourceX: ENVIRONMENT_LAYOUT.lighthouse.baseX,
-  sourceY: ENVIRONMENT_LAYOUT.lighthouse.lanternCenterY,
-  defaultBeamAngle: 0,
-  prismRadius: 26,
-  rotationSpeed: 1.8,
-  maxBounces: 6,
-});
-
 export const PUMP_DEFAULTS = Object.freeze({
   minSpeed: 1.0,
   maxSpeed: 8.0,
@@ -127,6 +118,15 @@ export const ENVIRONMENT_LAYOUT = Object.freeze({
     width: 715,
     height: 396,
   }),
+});
+
+export const OPTICS_DEFAULTS = Object.freeze({
+  sourceX: ENVIRONMENT_LAYOUT.lighthouse.baseX,
+  sourceY: ENVIRONMENT_LAYOUT.lighthouse.lanternCenterY,
+  defaultBeamAngle: 0,
+  prismRadius: 26,
+  rotationSpeed: 1.8,
+  maxBounces: 6,
 });
 
 export const FONTS = Object.freeze({

@@ -207,9 +207,11 @@ export class Renderer {
     ctx.textAlign = 'right';
     ctx.fillText('P / Esc: Pause', CANVAS_WIDTH - 24, 24);
 
+    this.#drawOpticalBeam(ctx, game.optics);
     this.#drawPumpWaterPorts(ctx, game.pumps ?? []);
     this.#drawScrewPumps(ctx, game);
     this.#drawWaterParcels(ctx, game.waterManager?.getParcels?.() ?? []);
+    this.#drawPrisms(ctx, game);
 
     // Compact bottom status banner showing live interaction state and controls
     const bannerW = 720;
@@ -225,12 +227,187 @@ export class Renderer {
     ctx.stroke();
 
     ctx.textAlign = 'center';
-    ctx.font = `12.5px ${FONTS.ui}`;
+    ctx.font = `12px ${FONTS.ui}`;
     ctx.fillStyle = PALETTE.textPrimary;
     ctx.fillText(
-      `${game.interactionStatus}   |   A/D or ←/→: Rotate • Space: Toggle • ↑/↓: Switch`,
+      `${game.interactionStatus}   |   ↑/↓: Select • A/D: Rotate • Q/E: Prism • Space: Toggle Pump`,
       CANVAS_WIDTH / 2,
       bannerY + bannerH / 2 + 1
+    );
+  }
+
+  #drawOpticalBeam(ctx, optics) {
+    if (!optics) {
+      return;
+    }
+
+    const segments = optics.getSegments();
+    const hitPoints = optics.getHitPoints();
+
+    ctx.save();
+    ctx.lineCap = 'round';
+
+    for (const seg of segments) {
+      const isPrimary = seg.bounceIndex === 0;
+      const outerColor = isPrimary
+        ? 'rgba(255, 228, 145, 0.26)'
+        : 'rgba(110, 231, 245, 0.28)';
+      const coreColor = isPrimary
+        ? 'rgba(255, 246, 210, 0.82)'
+        : 'rgba(196, 250, 255, 0.88)';
+
+      // Outer atmospheric beam glow
+      ctx.strokeStyle = outerColor;
+      ctx.lineWidth = isPrimary ? 14 : 12;
+      ctx.beginPath();
+      ctx.moveTo(seg.x1, seg.y1);
+      ctx.lineTo(seg.x2, seg.y2);
+      ctx.stroke();
+
+      // Inner optical core
+      ctx.strokeStyle = coreColor;
+      ctx.lineWidth = isPrimary ? 3 : 2.5;
+      ctx.beginPath();
+      ctx.moveTo(seg.x1, seg.y1);
+      ctx.lineTo(seg.x2, seg.y2);
+      ctx.stroke();
+    }
+
+    // Beam impact / refraction points
+    for (const pt of hitPoints) {
+      ctx.fillStyle = 'rgba(255, 245, 200, 0.45)';
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, 9, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = PALETTE.beaconCore;
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+
+  #drawPrisms(ctx, game) {
+    const prisms = game.prisms ?? [];
+    const hoveredCrank = game.hoveredCrank;
+
+    for (const prism of prisms) {
+      const interactionState =
+        game.interaction?.getObjectState(prism.id) ?? INTERACTION_STATES.NORMAL;
+      this.#drawPrismAssembly(ctx, prism, interactionState, hoveredCrank);
+    }
+  }
+
+  #drawPrismAssembly(ctx, prism, interactionState, hoveredCrank) {
+    const isSelected = interactionState === INTERACTION_STATES.SELECTED;
+    const isHovered = interactionState === INTERACTION_STATES.HOVERED;
+    const isDisabled = interactionState === INTERACTION_STATES.DISABLED;
+
+    ctx.save();
+    ctx.translate(prism.x, prism.y);
+
+    if (isDisabled) {
+      ctx.globalAlpha = 0.5;
+    }
+
+    // Selection / hover ring
+    if (isSelected || isHovered) {
+      ctx.save();
+      ctx.strokeStyle = isSelected ? PALETTE.brassBright : PALETTE.seaFoam;
+      ctx.lineWidth = isSelected ? 2 : 1.5;
+      ctx.setLineDash(isSelected ? [] : [5, 4]);
+      ctx.beginPath();
+      ctx.arc(0, 0, prism.radius + 8, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Brass mounting bezel
+    ctx.fillStyle = prism.isHit
+      ? 'rgba(20, 62, 74, 0.88)'
+      : 'rgba(8, 23, 34, 0.84)';
+    ctx.strokeStyle = isSelected
+      ? PALETTE.brassBright
+      : isHovered
+        ? PALETTE.seaFoam
+        : PALETTE.brassMid;
+    ctx.lineWidth = isSelected ? 2.5 : 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, prism.radius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Rotated crystal prism & orientation pointer
+    ctx.save();
+    ctx.rotate(prism.angle);
+
+    const r = prism.radius - 6;
+    ctx.fillStyle = prism.isHit
+      ? 'rgba(130, 235, 245, 0.36)'
+      : 'rgba(121, 178, 184, 0.2)';
+    ctx.strokeStyle = prism.isHit ? '#c4faff' : PALETTE.seaFoam;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(r, 0);
+    ctx.lineTo(-r * 0.65, -r * 0.78);
+    ctx.lineTo(-r * 0.65, r * 0.78);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Orientation emitter notch
+    ctx.strokeStyle = PALETTE.brassBright;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(r + 4, 0);
+    ctx.stroke();
+
+    ctx.fillStyle = prism.isHit ? PALETTE.beaconCore : PALETTE.brassBright;
+    ctx.beginPath();
+    ctx.arc(r + 3, 0, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+    ctx.restore();
+
+    // Label and angle readout above prism
+    const deg = Math.round((prism.angle * 180) / Math.PI);
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `bold 12px ${FONTS.ui}`;
+    ctx.fillStyle = isSelected ? PALETTE.brassBright : PALETTE.textPrimary;
+    ctx.fillText(prism.label, prism.x, prism.y - prism.radius - 26);
+
+    ctx.font = `11px ${FONTS.mono}`;
+    ctx.fillStyle = prism.isHit ? '#8ae4f2' : PALETTE.textSecondary;
+    ctx.fillText(
+      `${deg}°${prism.isHit ? ' • LIT' : ''}`,
+      prism.x,
+      prism.y - prism.radius - 13
+    );
+    ctx.restore();
+
+    // Mouse crank buttons below prism
+    const zones = prism.getControlZones();
+    this.#drawCrankButton(
+      ctx,
+      zones.ccw,
+      '↺ Q',
+      prism.enabled,
+      hoveredCrank?.targetId === prism.id && hoveredCrank?.direction === -1,
+      false
+    );
+    this.#drawCrankButton(
+      ctx,
+      zones.cw,
+      'E ↻',
+      prism.enabled,
+      hoveredCrank?.targetId === prism.id && hoveredCrank?.direction === 1,
+      false
     );
   }
 
@@ -406,7 +583,7 @@ export class Renderer {
       zones.ccw,
       '↺ CCW',
       pump.enabled,
-      hoveredCrank?.pumpId === pump.id && hoveredCrank?.direction === -1,
+      hoveredCrank?.targetId === pump.id && hoveredCrank?.direction === -1,
       pump.isRotating && pump.direction === -1
     );
     this.#drawCrankButton(
@@ -414,7 +591,7 @@ export class Renderer {
       zones.cw,
       'CW ↻',
       pump.enabled,
-      hoveredCrank?.pumpId === pump.id && hoveredCrank?.direction === 1,
+      hoveredCrank?.targetId === pump.id && hoveredCrank?.direction === 1,
       pump.isRotating && pump.direction === 1
     );
   }
