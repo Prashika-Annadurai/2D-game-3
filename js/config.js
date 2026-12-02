@@ -30,10 +30,22 @@ export const KEY_BINDINGS = Object.freeze({
   START_GAME: Object.freeze(['Enter', 'Space']),
   PAUSE_TOGGLE: Object.freeze(['KeyP', 'Escape']),
   RETURN_TO_MENU: Object.freeze(['KeyM']),
-  NAV_PREV: Object.freeze(['ArrowLeft', 'ArrowUp']),
-  NAV_NEXT: Object.freeze(['ArrowRight', 'ArrowDown']),
-  CONFIRM_SELECTION: Object.freeze(['Enter', 'Space']),
+  ROTATE_CW: Object.freeze(['ArrowRight', 'KeyD']),
+  ROTATE_CCW: Object.freeze(['ArrowLeft', 'KeyA']),
+  TOGGLE_PUMP: Object.freeze(['Space']),
+  SELECT_PREV_PUMP: Object.freeze(['ArrowUp', 'BracketLeft']),
+  SELECT_NEXT_PUMP: Object.freeze(['ArrowDown', 'BracketRight']),
+  CONFIRM_SELECTION: Object.freeze(['Enter']),
   CLEAR_SELECTION: Object.freeze(['KeyC', 'Backspace']),
+});
+
+export const PUMP_DEFAULTS = Object.freeze({
+  minSpeed: 1.0,
+  maxSpeed: 8.0,
+  defaultSpeed: 3.6,
+  defaultLength: 190,
+  defaultRadius: 26,
+  defaultTiltAngle: -0.46,
 });
 
 export const GAME_IDENTITY = Object.freeze({
