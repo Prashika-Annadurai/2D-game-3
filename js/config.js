@@ -215,6 +215,21 @@ export const OPTICS_DEFAULTS = Object.freeze({
   maxBounces: 6,
 });
 
+export const RECEIVER_DEFAULTS = Object.freeze({
+  defaultRadius: 20,
+});
+
+export const MECHANISM_LINK_TYPES = Object.freeze({
+  SCREW_PUMP: 'screwPump',
+  INTERMEDIATE_BASIN: 'intermediateBasin',
+  CISTERN: 'cistern',
+});
+
+export const ACTIVATION_BEHAVIOURS = Object.freeze({
+  ENABLE_WHEN_LIT: 'enableWhenLit',
+  DISABLE_WHEN_LIT: 'disableWhenLit',
+});
+
 export const FONTS = Object.freeze({
   display: 'Georgia, "Times New Roman", serif',
   ui: '"Segoe UI", system-ui, -apple-system, sans-serif',

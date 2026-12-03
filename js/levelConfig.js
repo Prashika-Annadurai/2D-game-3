@@ -1,7 +1,9 @@
 import {
+  ACTIVATION_BEHAVIOURS,
   CANVAS_HEIGHT,
   CANVAS_WIDTH,
   CISTERN_DEFAULTS,
+  MECHANISM_LINK_TYPES,
   OPTICS_DEFAULTS,
   PUMP_DEFAULTS,
   TOKEN_DEFAULTS,
@@ -746,6 +748,79 @@ export function validateLevelConfig(level, seenLevelIds = null) {
       `tokens.${t.id}.ledgeId`,
       `references unknown ledge "${t.ledgeId}"`
     );
+  }
+
+  // Optional optical receivers & mechanism links
+  if (level.opticalReceivers !== undefined) {
+    assertCondition(
+      Array.isArray(level.opticalReceivers),
+      levelId,
+      'opticalReceivers',
+      'must be an array when provided'
+    );
+    assertUniqueIds(level.opticalReceivers, levelId, 'opticalReceivers');
+
+    const pumpIds = new Set(level.pumps.map((p) => p.id));
+    const cisternIds = new Set(level.cisterns.map((c) => c.id));
+    const basinIds = new Set((level.intermediateBasins ?? []).map((b) => b.id));
+    const validTypes = new Set(Object.values(MECHANISM_LINK_TYPES));
+    const validBehaviours = new Set(Object.values(ACTIVATION_BEHAVIOURS));
+
+    for (const r of level.opticalReceivers) {
+      assertInCanvas(r.x, r.y, levelId, `opticalReceivers.${r.id}`);
+      assertCondition(
+        Number.isFinite(r.radius) && r.radius > 0,
+        levelId,
+        `opticalReceivers.${r.id}.radius`,
+        'must be > 0'
+      );
+
+      if (r.mechanismLinks !== undefined) {
+        assertCondition(
+          Array.isArray(r.mechanismLinks),
+          levelId,
+          `opticalReceivers.${r.id}.mechanismLinks`,
+          'must be an array'
+        );
+        const seenLinks = new Set();
+        for (const link of r.mechanismLinks) {
+          assertCondition(
+            link && validTypes.has(link.targetType),
+            levelId,
+            `opticalReceivers.${r.id}.mechanismLinks`,
+            `invalid targetType "${link?.targetType}"`
+          );
+          const behaviour = link.behaviour ?? ACTIVATION_BEHAVIOURS.ENABLE_WHEN_LIT;
+          assertCondition(
+            validBehaviours.has(behaviour),
+            levelId,
+            `opticalReceivers.${r.id}.mechanismLinks`,
+            `invalid behaviour "${behaviour}"`
+          );
+          const linkKey = `${link.targetType}:${link.targetId}`;
+          assertCondition(
+            !seenLinks.has(linkKey),
+            levelId,
+            `opticalReceivers.${r.id}.mechanismLinks`,
+            `duplicate link "${linkKey}"`
+          );
+          seenLinks.add(linkKey);
+
+          const targetSet =
+            link.targetType === MECHANISM_LINK_TYPES.SCREW_PUMP
+              ? pumpIds
+              : link.targetType === MECHANISM_LINK_TYPES.INTERMEDIATE_BASIN
+                ? basinIds
+                : cisternIds;
+          assertCondition(
+            targetSet.has(link.targetId),
+            levelId,
+            `opticalReceivers.${r.id}.mechanismLinks`,
+            `references unknown ${link.targetType} "${link.targetId}"`
+          );
+        }
+      }
+    }
   }
 
   return true;

@@ -438,6 +438,7 @@ export class Renderer {
 
   #drawPlayingPlaceholder(ctx, game) {
     this.#drawOpticalBeam(ctx, game.optics);
+    this.#drawOpticalReceivers(ctx, game);
     this.#drawWindStreaks(ctx, game.windManager?.getState?.(), game.playTime);
     this.#drawLedgesAndTokens(ctx, game.tokenManager);
     this.#drawPumpWaterPorts(ctx, game.pumps ?? []);
@@ -501,6 +502,86 @@ export class Renderer {
     }
 
     ctx.restore();
+  }
+
+  #drawOpticalReceivers(ctx, game) {
+    const receivers = game.receivers ?? [];
+    if (receivers.length === 0) {
+      return;
+    }
+
+    for (const receiver of receivers) {
+      const st = receiver.getState();
+      ctx.save();
+
+      // Conduit lines to linked mechanisms
+      for (const link of st.mechanismLinks) {
+        const target =
+          link.targetType === 'screwPump'
+            ? game.getPump?.(link.targetId)
+            : link.targetType === 'intermediateBasin'
+              ? game.getBasin?.(link.targetId)
+              : game.getCistern?.(link.targetId);
+        if (!target) {
+          continue;
+        }
+        const tx = target.x + (target.width ? target.width / 2 : 0);
+        const ty = target.y + (target.height ? target.height / 2 : 0);
+
+        ctx.save();
+        ctx.setLineDash(st.activated ? [] : [5, 5]);
+        ctx.strokeStyle = st.activated
+          ? 'rgba(110, 231, 245, 0.72)'
+          : 'rgba(181, 132, 56, 0.35)';
+        ctx.lineWidth = st.activated ? 2 : 1.5;
+        ctx.beginPath();
+        ctx.moveTo(st.x, st.y);
+        ctx.lineTo(tx, ty);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      if (!st.enabled) {
+        ctx.globalAlpha = 0.45;
+      }
+
+      // Receiver outer dish
+      ctx.fillStyle = st.activated
+        ? 'rgba(20, 74, 88, 0.92)'
+        : 'rgba(8, 23, 34, 0.88)';
+      ctx.strokeStyle = st.activated ? '#8ae4f2' : PALETTE.brassMid;
+      ctx.lineWidth = st.activated ? 2.5 : 1.8;
+      ctx.beginPath();
+      ctx.arc(st.x, st.y, st.radius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Inner crystal core
+      ctx.fillStyle = st.activated ? PALETTE.beaconCore : 'rgba(120, 148, 160, 0.45)';
+      ctx.beginPath();
+      ctx.arc(st.x, st.y, st.radius * 0.42, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Beam contact flare
+      if (st.activated && st.hitPoint) {
+        ctx.fillStyle = 'rgba(196, 250, 255, 0.7)';
+        ctx.beginPath();
+        ctx.arc(st.hitPoint.x, st.hitPoint.y, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = `bold 10px ${FONTS.mono}`;
+      ctx.fillStyle = st.activated ? '#8ae4f2' : PALETTE.textSecondary;
+      ctx.fillText(
+        !st.enabled ? 'OFF' : st.activated ? `${st.label} • ON` : st.label,
+        st.x,
+        st.y + st.radius + 12
+      );
+
+      ctx.restore();
+    }
   }
 
   #drawPrisms(ctx, game) {
@@ -777,7 +858,7 @@ export class Renderer {
         ? 'CW ↻'
         : 'CCW ↺'
       : isDisabled
-        ? 'DISABLED'
+        ? 'NEEDS BEAM'
         : isSelected
           ? 'SELECTED • IDLE'
           : 'IDLE';

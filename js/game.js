@@ -22,6 +22,7 @@ import {
   validateLevelConfig,
 } from './levelConfig.js';
 import { ObjectiveManager } from './objectiveManager.js';
+import { OpticalReceiver, applyReceiverLinks } from './opticalReceiver.js';
 import { ScrewPump } from './screwPump.js';
 import { Token, TokenManager } from './token.js';
 import { WaterManager } from './waterManager.js';
@@ -66,6 +67,8 @@ export class Game {
   #cisternsById = new Map();
   #basins = [];
   #basinsById = new Map();
+  #receivers = [];
+  #receiversById = new Map();
   #objective = new ObjectiveManager({ requiredDeliveries: 3 });
   #windManager = new WindManager();
   #tokenManager = new TokenManager();
@@ -152,6 +155,10 @@ export class Game {
     return [...this.#basins];
   }
 
+  get receivers() {
+    return [...this.#receivers];
+  }
+
   get objective() {
     return this.#objective;
   }
@@ -224,6 +231,10 @@ export class Game {
 
   getBasin(id) {
     return this.#basinsById.get(id) ?? null;
+  }
+
+  getReceiver(id) {
+    return this.#receiversById.get(id) ?? null;
   }
 
   setState(nextState) {
@@ -330,6 +341,15 @@ export class Game {
       this.#basins.push(basin);
       this.#basinsById.set(basin.id, basin);
     }
+
+    this.#receivers = [];
+    this.#receiversById.clear();
+    for (const receiverCfg of config.opticalReceivers ?? []) {
+      const receiver = new OpticalReceiver(receiverCfg);
+      this.#receivers.push(receiver);
+      this.#receiversById.set(receiver.id, receiver);
+    }
+    this.#evaluateOpticalReceivers({ emitFeedback: false });
     this.#objective.reset();
     this.#objective.setRequiredDeliveries(config.objective.requiredDeliveries);
     this.#objective.setRequiredLitPrisms(config.objective.requiredLitPrisms ?? 0);
@@ -399,7 +419,7 @@ export class Game {
   }
 
   restartCurrent() {
-    this.loadLevel(this.#currentLevel);
+    this.loadLevel(this.#currentLevelConfig ?? this.#currentLevel);
     this.#isStartHovered = false;
     this.#audio.resume();
     this.#audio.startAmbience();
@@ -452,6 +472,7 @@ export class Game {
     this.#optics.reset();
     this.#resetCisterns();
     this.#resetBasins();
+    this.#resetReceivers();
     this.#objective.reset();
     this.#windManager.reset();
     this.#tokenManager.reset();
@@ -472,6 +493,7 @@ export class Game {
     this.#optics.reset();
     this.#resetCisterns();
     this.#resetBasins();
+    this.#resetReceivers();
     this.#objective.reset();
     this.#windManager.reset();
     this.#tokenManager.reset();
@@ -524,6 +546,42 @@ export class Game {
     for (const basin of this.#basins) {
       basin.reset();
     }
+  }
+
+  #resetReceivers() {
+    for (const receiver of this.#receivers) {
+      receiver.reset();
+    }
+    this.#evaluateOpticalReceivers({ emitFeedback: false });
+  }
+
+  #evaluateOpticalReceivers({ emitFeedback = true } = {}) {
+    if (this.#receivers.length === 0) {
+      return;
+    }
+
+    const segments = this.#optics.getSegments();
+    for (const receiver of this.#receivers) {
+      const wasActive = receiver.activated;
+      const isActive = receiver.detectBeam(segments);
+      if (emitFeedback && isActive !== wasActive) {
+        if (isActive) {
+          this.#audio.playSfx('prismHit');
+          this.#effects.emitPrismShimmer(receiver.x, receiver.y);
+          this.#interactionStatus = `${receiver.label} activated — linked mechanism online!`;
+        } else {
+          this.#audio.playSfx('uiSelect');
+          this.#interactionStatus = `${receiver.label} lost beam — linked mechanism offline.`;
+        }
+      }
+    }
+
+    applyReceiverLinks(this.#receivers, {
+      getPump: (id) => this.getPump(id),
+      getBasin: (id) => this.getBasin(id),
+      getCistern: (id) => this.getCistern(id),
+      interaction: this.#interaction,
+    });
   }
 
   #syncSelection() {
@@ -997,6 +1055,7 @@ export class Game {
     }
 
     this.#optics.traceBeam();
+    this.#evaluateOpticalReceivers({ emitFeedback: true });
     this.#windManager.update(dt);
 
     const windState = this.#windManager.getState();
