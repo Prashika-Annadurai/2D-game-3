@@ -36,494 +36,796 @@ function deepClone(value) {
   return value;
 }
 
-function makeParcelsForPumps(pumps, counts) {
-  const parcels = [];
+function getPumpEndpoints(pump) {
+  const halfLen = (pump.length ?? PUMP_DEFAULTS.defaultLength) / 2;
+  const tilt = pump.tiltAngle ?? PUMP_DEFAULTS.defaultTiltAngle;
+  const ux = Math.cos(tilt);
+  const uy = Math.sin(tilt);
+  return {
+    intakeX: pump.x - ux * halfLen,
+    intakeY: pump.y - uy * halfLen,
+    exitX: pump.x + ux * halfLen,
+    exitY: pump.y + uy * halfLen,
+  };
+}
+
+function makeParcelsAtPump(pump, count, prefix = pump.id) {
+  const { intakeX, intakeY } = getPumpEndpoints(pump);
   const offsets = [
-    [-14, 10],
-    [4, 16],
-    [-28, 22],
-    [-6, 26],
+    [-12, 10],
+    [4, 14],
+    [-24, 18],
+    [-4, 24],
+    [12, 20],
+    [-16, 28],
   ];
-  pumps.forEach((pump, pIdx) => {
-    const halfLen = (pump.length ?? PUMP_DEFAULTS.defaultLength) / 2;
-    const tilt = pump.tiltAngle ?? PUMP_DEFAULTS.defaultTiltAngle;
-    const intakeX = pump.x - Math.cos(tilt) * halfLen;
-    const intakeY = pump.y - Math.sin(tilt) * halfLen;
-    const count = counts[pIdx] ?? 3;
-    for (let i = 0; i < count; i++) {
-      const [ox, oy] = offsets[i % offsets.length];
-      parcels.push({
-        id: `${pump.id}-parcel-${i + 1}`,
-        x: Math.round(intakeX + ox),
-        y: Math.round(intakeY + oy),
-        radius: WATER_DEFAULTS.defaultRadius,
-      });
-    }
-  });
+  const parcels = [];
+  for (let i = 0; i < count; i++) {
+    const [ox, oy] = offsets[i % offsets.length];
+    parcels.push({
+      id: `${prefix}-parcel-${i + 1}`,
+      x: Math.round(intakeX + ox),
+      y: Math.round(intakeY + oy),
+      radius: WATER_DEFAULTS.defaultRadius,
+    });
+  }
   return parcels;
 }
 
-function createBasePumps({
-  westSpeed = PUMP_DEFAULTS.defaultSpeed,
-  eastSpeed = PUMP_DEFAULTS.defaultSpeed,
-  tiltAngle = PUMP_DEFAULTS.defaultTiltAngle,
-  westEnabled = true,
-  eastEnabled = true,
-} = {}) {
-  return [
-    {
-      id: 'pump-west',
-      label: 'SCREW-PUMP A',
-      x: 425,
-      y: 275,
-      length: PUMP_DEFAULTS.defaultLength,
-      radius: PUMP_DEFAULTS.defaultRadius,
-      tiltAngle,
-      speed: westSpeed,
-      enabled: westEnabled,
-    },
-    {
-      id: 'pump-east',
-      label: 'SCREW-PUMP B',
-      x: 745,
-      y: 275,
-      length: PUMP_DEFAULTS.defaultLength,
-      radius: PUMP_DEFAULTS.defaultRadius,
-      tiltAngle,
-      speed: eastSpeed,
-      enabled: eastEnabled,
-    },
-  ];
+function makeCisternAtExit(id, name, pump, capacity, enabled = true, offsetX = 2) {
+  const { exitX, exitY } = getPumpEndpoints(pump);
+  return {
+    id,
+    name,
+    x: Math.round(exitX + offsetX),
+    y: Math.round(exitY - 22),
+    width: CISTERN_DEFAULTS.defaultWidth,
+    height: CISTERN_DEFAULTS.defaultHeight,
+    capacity,
+    enabled,
+  };
 }
 
-function createBaseCisterns(capWest = 3, capEast = 3) {
-  return [
-    {
-      id: 'cistern-west',
-      name: 'CISTERN A',
-      x: 514,
-      y: 214,
-      width: CISTERN_DEFAULTS.defaultWidth,
-      height: CISTERN_DEFAULTS.defaultHeight,
-      capacity: capWest,
-      enabled: true,
-    },
-    {
-      id: 'cistern-east',
-      name: 'CISTERN B',
-      x: 834,
-      y: 214,
-      width: CISTERN_DEFAULTS.defaultWidth,
-      height: CISTERN_DEFAULTS.defaultHeight,
-      capacity: capEast,
-      enabled: true,
-    },
-  ];
+function makeCascadeChain({
+  pump1Id,
+  pump1Label,
+  pump1X,
+  pump1Y,
+  pump1Speed = 3.8,
+  pump1Enabled = true,
+  basinId,
+  basinName,
+  basinCapacity = 3,
+  pump2Id,
+  pump2Label,
+  pump2Speed = 3.8,
+  pump2Enabled = true,
+  cisternId,
+  cisternName,
+  cisternCapacity = 3,
+  cisternEnabled = true,
+}) {
+  const pump1 = {
+    id: pump1Id,
+    label: pump1Label,
+    x: pump1X,
+    y: pump1Y,
+    length: 170,
+    radius: PUMP_DEFAULTS.defaultRadius,
+    tiltAngle: PUMP_DEFAULTS.defaultTiltAngle,
+    speed: pump1Speed,
+    enabled: pump1Enabled,
+  };
+  const { exitX: exitX1, exitY: exitY1 } = getPumpEndpoints(pump1);
+  const basin = {
+    id: basinId,
+    name: basinName,
+    x: Math.round(exitX1 - 8),
+    y: Math.round(exitY1 - 12),
+    width: 76,
+    height: 48,
+    capacity: basinCapacity,
+    enabled: true,
+  };
+  const pump2 = {
+    id: pump2Id,
+    label: pump2Label,
+    x: basin.x + 115,
+    y: basin.y - 12,
+    length: 170,
+    radius: PUMP_DEFAULTS.defaultRadius,
+    tiltAngle: PUMP_DEFAULTS.defaultTiltAngle,
+    speed: pump2Speed,
+    enabled: pump2Enabled,
+  };
+  const cistern = makeCisternAtExit(
+    cisternId,
+    cisternName,
+    pump2,
+    cisternCapacity,
+    cisternEnabled
+  );
+  return { pump1, basin, pump2, cistern };
 }
 
+/** LEVEL 1 — First Light (Easy): Single pump, direct lift, calm weather. */
 function buildLevel1() {
-  const pumps = createBasePumps({ westSpeed: 3.8, eastSpeed: 3.8 });
+  const pump = {
+    id: 'pump-west',
+    label: 'SCREW-PUMP A',
+    x: 440,
+    y: 310,
+    length: 190,
+    radius: PUMP_DEFAULTS.defaultRadius,
+    tiltAngle: PUMP_DEFAULTS.defaultTiltAngle,
+    speed: 3.8,
+    enabled: true,
+  };
   return {
     id: 'level-01',
     number: 1,
     name: 'First Light',
-    description: 'Basic two-node Archimedes assembly and steady coastal breeze.',
-    difficulty: 'Introductory',
+    description: 'Select the Archimedes screw-pump and lift water into the upper cistern.',
+    difficulty: 'Easy',
     objective: {
       requiredDeliveries: 3,
       requiredLitPrisms: 0,
-      description: 'Deliver 3 water parcels into the upper cisterns.',
+      description: 'Lift 3 water parcels into Cistern A.',
     },
-    pumps,
-    prisms: [
-      { id: 'prism-alpha', label: 'PRISM ALPHA', x: 425, y: OPTICS_DEFAULTS.sourceY, angle: 0.28, enabled: true },
-      { id: 'prism-beta', label: 'PRISM BETA', x: 745, y: OPTICS_DEFAULTS.sourceY, angle: Math.PI / 3, enabled: true },
-    ],
-    parcels: makeParcelsForPumps(pumps, [3, 3]),
-    cisterns: createBaseCisterns(3, 3),
+    pumps: [pump],
+    prisms: [],
+    parcels: makeParcelsAtPump(pump, 3),
+    cisterns: [makeCisternAtExit('cistern-a', 'CISTERN A', pump, 3)],
     wind: {
-      enabled: true,
-      direction: WIND_DEFAULTS.direction,
-      calmDuration: WIND_DEFAULTS.calmDuration,
-      warningDuration: WIND_DEFAULTS.warningDuration,
-      gustDuration: WIND_DEFAULTS.gustDuration,
-      maxStrength: WIND_DEFAULTS.maxStrength,
-      rampTime: WIND_DEFAULTS.rampTime,
+      enabled: false,
+      direction: 1,
+      calmDuration: 4.0,
+      warningDuration: 1.5,
+      gustDuration: 2.0,
+      maxStrength: 0,
+      rampTime: 0.4,
+      waterDriftFactor: 0,
     },
-    ledges: [
-      { id: 'ledge-guarded', x: 265, y: 112, width: 115, height: 14, guardLeft: true, guardRight: true, windExposure: 0.85 },
-      { id: 'ledge-unguarded', x: 550, y: 112, width: 115, height: 14, guardLeft: false, guardRight: false, windExposure: 1.15 },
-    ],
-    tokens: [
-      { id: 'token-guarded', label: 'T1', x: 285, y: 88, width: 24, height: 24, mass: 1.1, windResistance: 1.0, respawnDelay: 1.8, ledgeId: 'ledge-guarded' },
-      { id: 'token-unguarded', label: 'T2', x: 590, y: 88, width: 24, height: 24, mass: 0.75, windResistance: 1.0, respawnDelay: 1.8, ledgeId: 'ledge-unguarded' },
-    ],
+    ledges: [],
+    tokens: [],
   };
 }
 
+/** LEVEL 2 — The Storm Warning (Easy-Med): Strong westbound wind drifts discharged water. */
 function buildLevel2() {
-  const pumps = createBasePumps({ westSpeed: 3.6, eastSpeed: 3.6 });
+  const pump = {
+    id: 'pump-west',
+    label: 'SCREW-PUMP A',
+    x: 430,
+    y: 315,
+    length: 190,
+    radius: PUMP_DEFAULTS.defaultRadius,
+    tiltAngle: PUMP_DEFAULTS.defaultTiltAngle,
+    speed: 3.6,
+    enabled: true,
+  };
   return {
     id: 'level-02',
     number: 2,
     name: 'The Storm Warning',
-    description: 'Introduction to stronger coastal wind pressure and gust warnings.',
-    difficulty: 'Introductory',
+    description: 'Westbound gusts blow airborne water backward. Time discharges during calm windows!',
+    difficulty: 'Easy',
     objective: {
       requiredDeliveries: 3,
       requiredLitPrisms: 0,
-      description: 'Deliver 3 water parcels while weathering frequent eastbound gusts.',
+      description: 'Deliver 3 parcels while avoiding westbound gust drift.',
     },
-    pumps,
-    prisms: [
-      { id: 'prism-alpha', label: 'PRISM ALPHA', x: 425, y: OPTICS_DEFAULTS.sourceY, angle: 0.15, enabled: true },
-      { id: 'prism-beta', label: 'PRISM BETA', x: 745, y: OPTICS_DEFAULTS.sourceY, angle: 0.9, enabled: true },
-    ],
-    parcels: makeParcelsForPumps(pumps, [3, 3]),
-    cisterns: createBaseCisterns(3, 3),
+    pumps: [pump],
+    prisms: [],
+    parcels: makeParcelsAtPump(pump, 6),
+    cisterns: [makeCisternAtExit('cistern-a', 'CISTERN A', pump, 3, true, 2)],
     wind: {
       enabled: true,
-      direction: 1,
-      calmDuration: 2.5,
-      warningDuration: 1.3,
-      gustDuration: 2.6,
-      maxStrength: 210,
-      rampTime: 0.4,
+      direction: -1,
+      calmDuration: 3.2,
+      warningDuration: 1.4,
+      gustDuration: 2.2,
+      maxStrength: 235,
+      rampTime: 0.35,
+      waterDriftFactor: 0.95,
     },
     ledges: [
-      { id: 'ledge-guarded', x: 265, y: 112, width: 115, height: 14, guardLeft: true, guardRight: true, windExposure: 1.0 },
-      { id: 'ledge-unguarded', x: 545, y: 112, width: 120, height: 14, guardLeft: false, guardRight: false, windExposure: 1.25 },
+      { id: 'ledge-watch', x: 270, y: 112, width: 115, height: 14, guardLeft: true, guardRight: true, windExposure: 1.0 },
     ],
     tokens: [
-      { id: 'token-guarded', label: 'T1', x: 290, y: 88, width: 24, height: 24, mass: 1.0, windResistance: 1.0, respawnDelay: 1.6, ledgeId: 'ledge-guarded' },
-      { id: 'token-unguarded', label: 'T2', x: 585, y: 88, width: 24, height: 24, mass: 0.65, windResistance: 0.9, respawnDelay: 1.6, ledgeId: 'ledge-unguarded' },
+      { id: 'token-watch', label: 'T1', x: 315, y: 88, width: 24, height: 24, mass: 1.0, windResistance: 1.0, respawnDelay: 1.6, ledgeId: 'ledge-watch', draggable: false },
     ],
   };
 }
 
+/** LEVEL 3 — Turning Tides (Medium): Two-stage pump cascade via intermediate basin. */
 function buildLevel3() {
-  const pumps = createBasePumps({ westSpeed: 2.6, eastSpeed: 4.4, tiltAngle: -0.5 });
+  const { pump1, basin, pump2, cistern } = makeCascadeChain({
+    pump1Id: 'pump-lower',
+    pump1Label: 'LOWER PUMP',
+    pump1X: 365,
+    pump1Y: 365,
+    pump1Speed: 3.8,
+    basinId: 'basin-mid',
+    basinName: 'RELAY BASIN',
+    basinCapacity: 4,
+    pump2Id: 'pump-upper',
+    pump2Label: 'UPPER PUMP',
+    pump2Speed: 3.8,
+    cisternId: 'cistern-high',
+    cisternName: 'HIGH CISTERN',
+    cisternCapacity: 4,
+  });
   return {
     id: 'level-03',
     number: 3,
     name: 'Turning Tides',
-    description: 'Asymmetric screw-pump speeds require coordinating both intake basins.',
-    difficulty: 'Standard',
+    description: 'Two-stage water relay: lift sea water into the Relay Basin, then pump it higher.',
+    difficulty: 'Medium',
     objective: {
       requiredDeliveries: 4,
       requiredLitPrisms: 0,
-      description: 'Deliver 4 water parcels using paired variable-speed screw-pumps.',
+      description: 'Route 4 parcels through the Relay Basin into High Cistern.',
     },
-    pumps,
-    prisms: [
-      { id: 'prism-alpha', label: 'PRISM ALPHA', x: 425, y: OPTICS_DEFAULTS.sourceY, angle: 0.42, enabled: true },
-      { id: 'prism-beta', label: 'PRISM BETA', x: 745, y: OPTICS_DEFAULTS.sourceY, angle: 1.1, enabled: true },
-    ],
-    parcels: makeParcelsForPumps(pumps, [3, 3]),
-    cisterns: createBaseCisterns(2, 3),
+    pumps: [pump1, pump2],
+    prisms: [],
+    parcels: makeParcelsAtPump(pump1, 4),
+    cisterns: [cistern],
+    intermediateBasins: [basin],
     wind: {
       enabled: true,
       direction: 1,
-      calmDuration: 3.2,
-      warningDuration: 1.4,
-      gustDuration: 2.2,
-      maxStrength: 170,
+      calmDuration: 3.5,
+      warningDuration: 1.5,
+      gustDuration: 2.0,
+      maxStrength: 140,
       rampTime: 0.45,
+      waterDriftFactor: 0,
     },
-    ledges: [
-      { id: 'ledge-guarded', x: 265, y: 112, width: 115, height: 14, guardLeft: true, guardRight: true, windExposure: 0.9 },
-      { id: 'ledge-unguarded', x: 550, y: 112, width: 115, height: 14, guardLeft: false, guardRight: false, windExposure: 1.1 },
-    ],
-    tokens: [
-      { id: 'token-guarded', label: 'T1', x: 290, y: 88, width: 24, height: 24, mass: 1.15, windResistance: 1.0, respawnDelay: 1.8, ledgeId: 'ledge-guarded' },
-      { id: 'token-unguarded', label: 'T2', x: 585, y: 88, width: 24, height: 24, mass: 0.8, windResistance: 1.0, respawnDelay: 1.8, ledgeId: 'ledge-unguarded' },
-    ],
+    ledges: [],
+    tokens: [],
   };
 }
 
+/** LEVEL 4 — Prism Passage (Medium): Optical relay activates a locked screw-pump. */
 function buildLevel4() {
-  const pumps = createBasePumps({ westSpeed: 3.5, eastSpeed: 3.5 });
+  const pump = {
+    id: 'pump-gated',
+    label: 'SOLAR PUMP',
+    x: 560,
+    y: 335,
+    length: 190,
+    radius: PUMP_DEFAULTS.defaultRadius,
+    tiltAngle: PUMP_DEFAULTS.defaultTiltAngle,
+    speed: 3.8,
+    enabled: false,
+  };
   return {
     id: 'level-04',
     number: 4,
     name: 'Prism Passage',
-    description: 'Three-prism optical alignment across the upper lighthouse gallery.',
-    difficulty: 'Standard',
+    description: 'Align the 2-prism optical relay onto the Receiver to unlock the Solar Pump.',
+    difficulty: 'Medium',
     objective: {
       requiredDeliveries: 3,
-      requiredLitPrisms: 3,
-      description: 'Align all 3 prisms (0°) and deliver 3 water parcels.',
+      requiredLitPrisms: 2,
+      description: 'Bounce the beam to Receiver A, then deliver 3 water parcels.',
     },
-    pumps,
+    pumps: [pump],
     prisms: [
-      { id: 'prism-alpha', label: 'PRISM ALPHA', x: 380, y: OPTICS_DEFAULTS.sourceY, angle: 0.35, enabled: true },
-      { id: 'prism-beta', label: 'PRISM BETA', x: 610, y: OPTICS_DEFAULTS.sourceY, angle: 0.48, enabled: true },
-      { id: 'prism-gamma', label: 'PRISM GAMMA', x: 830, y: OPTICS_DEFAULTS.sourceY, angle: 1.35, enabled: true },
+      { id: 'prism-alpha', label: 'PRISM A', x: 370, y: OPTICS_DEFAULTS.sourceY, angle: 0.45, enabled: true },
+      { id: 'prism-beta', label: 'PRISM B', x: 560, y: 210, angle: 0.9, enabled: true },
     ],
-    parcels: makeParcelsForPumps(pumps, [3, 3]),
-    cisterns: createBaseCisterns(3, 3),
+    opticalReceivers: [
+      {
+        id: 'rec-solar',
+        label: 'REC A',
+        x: 780,
+        y: 210,
+        radius: 22,
+        enabled: true,
+        mechanismLinks: [
+          { targetType: MECHANISM_LINK_TYPES.SCREW_PUMP, targetId: 'pump-gated', behaviour: ACTIVATION_BEHAVIOURS.ENABLE_WHEN_LIT },
+        ],
+      },
+    ],
+    parcels: makeParcelsAtPump(pump, 3),
+    cisterns: [makeCisternAtExit('cistern-a', 'CISTERN A', pump, 3)],
     wind: {
-      enabled: true,
-      direction: -1,
-      calmDuration: 3.6,
+      enabled: false,
+      direction: 1,
+      calmDuration: 4.0,
       warningDuration: 1.5,
-      gustDuration: 2.2,
-      maxStrength: 165,
-      rampTime: 0.45,
+      gustDuration: 2.0,
+      maxStrength: 0,
+      rampTime: 0.4,
+      waterDriftFactor: 0,
     },
-    ledges: [
-      { id: 'ledge-guarded', x: 255, y: 112, width: 110, height: 14, guardLeft: true, guardRight: true, windExposure: 0.85 },
-      { id: 'ledge-unguarded', x: 475, y: 112, width: 110, height: 14, guardLeft: false, guardRight: false, windExposure: 1.1 },
-    ],
-    tokens: [
-      { id: 'token-guarded', label: 'T1', x: 280, y: 88, width: 24, height: 24, mass: 1.1, windResistance: 1.0, respawnDelay: 1.8, ledgeId: 'ledge-guarded' },
-      { id: 'token-unguarded', label: 'T2', x: 515, y: 88, width: 24, height: 24, mass: 0.8, windResistance: 1.0, respawnDelay: 1.8, ledgeId: 'ledge-unguarded' },
-    ],
+    ledges: [],
+    tokens: [],
   };
 }
 
+/** LEVEL 5 — Rising Reservoir (Hard): Two independent cascades with tight cistern capacities. */
 function buildLevel5() {
-  const pumps = createBasePumps({ westSpeed: 3.6, eastSpeed: 3.6 });
+  const chainA = makeCascadeChain({
+    pump1Id: 'pump-a1',
+    pump1Label: 'PUMP A1',
+    pump1X: 345,
+    pump1Y: 365,
+    pump1Speed: 3.6,
+    basinId: 'basin-a',
+    basinName: 'BASIN A',
+    basinCapacity: 2,
+    pump2Id: 'pump-a2',
+    pump2Label: 'PUMP A2',
+    pump2Speed: 3.6,
+    cisternId: 'cistern-a',
+    cisternName: 'CISTERN A',
+    cisternCapacity: 2,
+  });
+  const chainB = makeCascadeChain({
+    pump1Id: 'pump-b1',
+    pump1Label: 'PUMP B1',
+    pump1X: 605,
+    pump1Y: 425,
+    pump1Speed: 3.2,
+    basinId: 'basin-b',
+    basinName: 'BASIN B',
+    basinCapacity: 3,
+    pump2Id: 'pump-b2',
+    pump2Label: 'PUMP B2',
+    pump2Speed: 3.2,
+    cisternId: 'cistern-b',
+    cisternName: 'CISTERN B',
+    cisternCapacity: 3,
+  });
   return {
     id: 'level-05',
     number: 5,
     name: 'Rising Reservoir',
-    description: 'Higher water volume across both intake basins and expanded cisterns.',
-    difficulty: 'Standard',
+    description: 'Manage dual reservoir cascades and split capacity limits (2 + 3 parcels).',
+    difficulty: 'Hard',
     objective: {
       requiredDeliveries: 5,
       requiredLitPrisms: 0,
-      description: 'Deliver 5 water parcels across the dual cisterns.',
+      description: 'Fill Cistern A (2) and Cistern B (3) across both basin lines.',
     },
-    pumps,
-    prisms: [
-      { id: 'prism-alpha', label: 'PRISM ALPHA', x: 425, y: OPTICS_DEFAULTS.sourceY, angle: 0.22, enabled: true },
-      { id: 'prism-beta', label: 'PRISM BETA', x: 745, y: OPTICS_DEFAULTS.sourceY, angle: 0.85, enabled: true },
+    pumps: [chainA.pump1, chainA.pump2, chainB.pump1, chainB.pump2],
+    prisms: [],
+    parcels: [
+      ...makeParcelsAtPump(chainA.pump1, 2, 'lineA'),
+      ...makeParcelsAtPump(chainB.pump1, 3, 'lineB'),
     ],
-    parcels: makeParcelsForPumps(pumps, [4, 3]),
-    cisterns: createBaseCisterns(3, 3),
+    cisterns: [chainA.cistern, chainB.cistern],
+    intermediateBasins: [chainA.basin, chainB.basin],
     wind: {
       enabled: true,
-      direction: 1,
+      direction: -1,
       calmDuration: 3.0,
       warningDuration: 1.4,
-      gustDuration: 2.4,
-      maxStrength: 185,
-      rampTime: 0.45,
+      gustDuration: 2.0,
+      maxStrength: 165,
+      rampTime: 0.4,
+      waterDriftFactor: 0.45,
     },
-    ledges: [
-      { id: 'ledge-guarded', x: 265, y: 112, width: 115, height: 14, guardLeft: true, guardRight: true, windExposure: 0.9 },
-      { id: 'ledge-unguarded', x: 550, y: 112, width: 115, height: 14, guardLeft: false, guardRight: false, windExposure: 1.2 },
-    ],
-    tokens: [
-      { id: 'token-guarded', label: 'T1', x: 290, y: 88, width: 24, height: 24, mass: 1.0, windResistance: 1.0, respawnDelay: 1.7, ledgeId: 'ledge-guarded' },
-      { id: 'token-unguarded', label: 'T2', x: 590, y: 88, width: 24, height: 24, mass: 0.72, windResistance: 1.0, respawnDelay: 1.7, ledgeId: 'ledge-unguarded' },
-    ],
+    ledges: [],
+    tokens: [],
   };
 }
 
+/** LEVEL 6 — Fogbound Coast (Hard): Optical receiver + strong wind drift on water. */
 function buildLevel6() {
-  const pumps = createBasePumps({ westSpeed: 3.4, eastSpeed: 3.8 });
+  const pump = {
+    id: 'pump-coast',
+    label: 'COAST PUMP',
+    x: 470,
+    y: 340,
+    length: 190,
+    radius: PUMP_DEFAULTS.defaultRadius,
+    tiltAngle: PUMP_DEFAULTS.defaultTiltAngle,
+    speed: 3.5,
+    enabled: false,
+  };
   return {
     id: 'level-06',
     number: 6,
     name: 'Fogbound Coast',
-    description: 'Westbound coastal gusts and optical beam alignment.',
-    difficulty: 'Challenging',
+    description: 'Route the beacon to Receiver A to unlock the pump, then time lifts between gales.',
+    difficulty: 'Hard',
     objective: {
       requiredDeliveries: 4,
       requiredLitPrisms: 2,
-      description: 'Light both prisms and deliver 4 water parcels under westbound gusts.',
+      description: 'Activate Receiver A and deliver 4 parcels between gusts.',
     },
-    pumps,
+    pumps: [pump],
     prisms: [
-      { id: 'prism-alpha', label: 'PRISM ALPHA', x: 425, y: OPTICS_DEFAULTS.sourceY, angle: 0.4, enabled: true },
-      { id: 'prism-beta', label: 'PRISM BETA', x: 745, y: OPTICS_DEFAULTS.sourceY, angle: 1.25, enabled: true },
+      { id: 'prism-alpha', label: 'PRISM A', x: 360, y: OPTICS_DEFAULTS.sourceY, angle: -0.35, enabled: true },
+      { id: 'prism-beta', label: 'PRISM B', x: 590, y: 148, angle: 0.85, enabled: true },
     ],
-    parcels: makeParcelsForPumps(pumps, [3, 3]),
-    cisterns: createBaseCisterns(3, 3),
+    opticalReceivers: [
+      {
+        id: 'rec-coast',
+        label: 'REC A',
+        x: 780,
+        y: 220,
+        radius: 22,
+        enabled: true,
+        mechanismLinks: [
+          { targetType: MECHANISM_LINK_TYPES.SCREW_PUMP, targetId: 'pump-coast', behaviour: ACTIVATION_BEHAVIOURS.ENABLE_WHEN_LIT },
+        ],
+      },
+    ],
+    parcels: makeParcelsAtPump(pump, 5),
+    cisterns: [makeCisternAtExit('cistern-a', 'CISTERN A', pump, 4, true, 2)],
     wind: {
       enabled: true,
       direction: -1,
-      calmDuration: 2.8,
+      calmDuration: 2.4,
       warningDuration: 1.3,
-      gustDuration: 2.5,
-      maxStrength: 195,
-      rampTime: 0.4,
+      gustDuration: 2.3,
+      maxStrength: 230,
+      rampTime: 0.35,
+      waterDriftFactor: 0.9,
     },
-    ledges: [
-      { id: 'ledge-guarded', x: 265, y: 112, width: 115, height: 14, guardLeft: true, guardRight: true, windExposure: 0.95 },
-      { id: 'ledge-unguarded', x: 550, y: 112, width: 115, height: 14, guardLeft: false, guardRight: false, windExposure: 1.2 },
-    ],
-    tokens: [
-      { id: 'token-guarded', label: 'T1', x: 315, y: 88, width: 24, height: 24, mass: 1.05, windResistance: 1.0, respawnDelay: 1.6, ledgeId: 'ledge-guarded' },
-      { id: 'token-unguarded', label: 'T2', x: 605, y: 88, width: 24, height: 24, mass: 0.7, windResistance: 0.95, respawnDelay: 1.6, ledgeId: 'ledge-unguarded' },
-    ],
+    ledges: [],
+    tokens: [],
   };
 }
 
+/** LEVEL 7 — Unsteady Ledges (Hard): Drag two tokens onto an unguarded pressure switch in wind. */
 function buildLevel7() {
-  const pumps = createBasePumps({ westSpeed: 3.4, eastSpeed: 3.4 });
+  const pump = {
+    id: 'pump-main',
+    label: 'GATE PUMP',
+    x: 540,
+    y: 335,
+    length: 190,
+    radius: PUMP_DEFAULTS.defaultRadius,
+    tiltAngle: PUMP_DEFAULTS.defaultTiltAngle,
+    speed: 3.6,
+    enabled: false,
+  };
   return {
     id: 'level-07',
     number: 7,
     name: 'Unsteady Ledges',
-    description: 'Multiple exposed ledges and lightweight tokens under shifting gusts.',
-    difficulty: 'Challenging',
+    description: 'Drag both counterweight tokens (0.7 + 0.7) onto Switch A while gusts sweep the ledge.',
+    difficulty: 'Hard',
     objective: {
       requiredDeliveries: 4,
       requiredLitPrisms: 0,
-      description: 'Deliver 4 water parcels while monitoring 3 tokens on exposed ledges.',
+      description: 'Hold Switch A (1.2 wt) to power Gate Pump and deliver 4 parcels.',
     },
-    pumps,
-    prisms: [
-      { id: 'prism-alpha', label: 'PRISM ALPHA', x: 425, y: OPTICS_DEFAULTS.sourceY, angle: 0.32, enabled: true },
-      { id: 'prism-beta', label: 'PRISM BETA', x: 745, y: OPTICS_DEFAULTS.sourceY, angle: 0.95, enabled: true },
-    ],
-    parcels: makeParcelsForPumps(pumps, [3, 3]),
-    cisterns: createBaseCisterns(3, 3),
+    pumps: [pump],
+    prisms: [],
+    parcels: makeParcelsAtPump(pump, 4),
+    cisterns: [makeCisternAtExit('cistern-a', 'CISTERN A', pump, 4)],
     wind: {
       enabled: true,
       direction: 1,
-      calmDuration: 2.4,
-      warningDuration: 1.2,
-      gustDuration: 2.6,
-      maxStrength: 215,
-      rampTime: 0.35,
+      calmDuration: 2.6,
+      warningDuration: 1.4,
+      gustDuration: 2.2,
+      maxStrength: 205,
+      rampTime: 0.4,
+      waterDriftFactor: 0,
     },
     ledges: [
-      { id: 'ledge-guarded', x: 260, y: 112, width: 105, height: 14, guardLeft: true, guardRight: true, windExposure: 0.9 },
-      { id: 'ledge-unguarded-a', x: 475, y: 112, width: 105, height: 14, guardLeft: false, guardRight: false, windExposure: 1.3 },
-      { id: 'ledge-unguarded-b', x: 675, y: 112, width: 105, height: 14, guardLeft: false, guardRight: false, windExposure: 1.3 },
+      { id: 'ledge-safe', x: 260, y: 190, width: 120, height: 14, guardLeft: true, guardRight: true, windExposure: 0.8 },
+      { id: 'ledge-switch', x: 350, y: 112, width: 165, height: 14, guardLeft: false, guardRight: false, windExposure: 1.1 },
     ],
     tokens: [
-      { id: 'token-1', label: 'T1', x: 285, y: 88, width: 24, height: 24, mass: 1.3, windResistance: 1.0, respawnDelay: 1.5, ledgeId: 'ledge-guarded' },
-      { id: 'token-2', label: 'T2', x: 505, y: 88, width: 24, height: 24, mass: 0.6, windResistance: 0.9, respawnDelay: 1.5, ledgeId: 'ledge-unguarded-a' },
-      { id: 'token-3', label: 'T3', x: 705, y: 88, width: 24, height: 24, mass: 0.95, windResistance: 1.0, respawnDelay: 1.5, ledgeId: 'ledge-unguarded-b' },
+      { id: 'tok-1', label: 'T1', x: 280, y: 166, width: 24, height: 24, mass: 0.7, windResistance: 1.0, respawnDelay: 1.5, ledgeId: 'ledge-safe', draggable: true },
+      { id: 'tok-2', label: 'T2', x: 325, y: 166, width: 24, height: 24, mass: 0.7, windResistance: 1.0, respawnDelay: 1.5, ledgeId: 'ledge-safe', draggable: true },
+    ],
+    pressureSwitches: [
+      {
+        id: 'sw-gate',
+        label: 'SW A',
+        x: 395,
+        y: 102,
+        width: 64,
+        height: 12,
+        minimumWeight: 1.2,
+        enabled: true,
+        mechanismLinks: [
+          { targetType: MECHANISM_LINK_TYPES.SCREW_PUMP, targetId: 'pump-main', behaviour: ACTIVATION_BEHAVIOURS.ENABLE_WHEN_LIT },
+        ],
+      },
     ],
   };
 }
 
+/** LEVEL 8 — Twin Cisterns (Very Hard): Two cisterns gated separately by optical receiver & switch. */
 function buildLevel8() {
-  const pumps = createBasePumps({ westSpeed: 3.4, eastSpeed: 3.4 });
+  const chainA = makeCascadeChain({
+    pump1Id: 'pump-a1',
+    pump1Label: 'PUMP A1',
+    pump1X: 355,
+    pump1Y: 365,
+    pump1Speed: 3.6,
+    basinId: 'basin-a',
+    basinName: 'BASIN A',
+    basinCapacity: 3,
+    pump2Id: 'pump-a2',
+    pump2Label: 'OPTIC PUMP',
+    pump2Speed: 3.6,
+    pump2Enabled: false,
+    cisternId: 'cistern-a',
+    cisternName: 'CISTERN A',
+    cisternCapacity: 3,
+  });
+  const pumpB = {
+    id: 'pump-b',
+    label: 'WEIGHT PUMP',
+    x: 745,
+    y: 385,
+    length: 170,
+    radius: PUMP_DEFAULTS.defaultRadius,
+    tiltAngle: PUMP_DEFAULTS.defaultTiltAngle,
+    speed: 3.5,
+    enabled: false,
+  };
   return {
     id: 'level-08',
     number: 8,
     name: 'Twin Cisterns',
-    description: 'Both upper cisterns must be filled to full capacity.',
-    difficulty: 'Expert',
+    description: 'Unlock Optic Pump via Prism Relay and Weight Pump via Switch A to fill both cisterns.',
+    difficulty: 'Very Hard',
     objective: {
       requiredDeliveries: 6,
       requiredLitPrisms: 2,
-      description: 'Light both prisms and fill Cistern A (3) & Cistern B (3).',
+      description: 'Fill Cistern A (3) & Cistern B (3) using optical and switch routes.',
     },
-    pumps,
+    pumps: [chainA.pump1, chainA.pump2, pumpB],
     prisms: [
-      { id: 'prism-alpha', label: 'PRISM ALPHA', x: 425, y: OPTICS_DEFAULTS.sourceY, angle: 0.3, enabled: true },
-      { id: 'prism-beta', label: 'PRISM BETA', x: 745, y: OPTICS_DEFAULTS.sourceY, angle: 0.72, enabled: true },
+      { id: 'prism-alpha', label: 'PRISM A', x: 370, y: OPTICS_DEFAULTS.sourceY, angle: 0.35, enabled: true },
+      { id: 'prism-beta', label: 'PRISM B', x: 610, y: 148, angle: -0.6, enabled: true },
     ],
-    parcels: makeParcelsForPumps(pumps, [3, 3]),
-    cisterns: createBaseCisterns(3, 3),
+    opticalReceivers: [
+      {
+        id: 'rec-optic',
+        label: 'REC A',
+        x: 825,
+        y: 148,
+        radius: 20,
+        enabled: true,
+        mechanismLinks: [
+          { targetType: MECHANISM_LINK_TYPES.SCREW_PUMP, targetId: 'pump-a2', behaviour: ACTIVATION_BEHAVIOURS.ENABLE_WHEN_LIT },
+        ],
+      },
+    ],
+    parcels: [
+      ...makeParcelsAtPump(chainA.pump1, 3, 'west'),
+      ...makeParcelsAtPump(pumpB, 3, 'east'),
+    ],
+    cisterns: [
+      chainA.cistern,
+      makeCisternAtExit('cistern-b', 'CISTERN B', pumpB, 3),
+    ],
+    intermediateBasins: [chainA.basin],
     wind: {
       enabled: true,
       direction: -1,
       calmDuration: 2.6,
       warningDuration: 1.3,
-      gustDuration: 2.5,
-      maxStrength: 205,
+      gustDuration: 2.2,
+      maxStrength: 185,
       rampTime: 0.4,
+      waterDriftFactor: 0.5,
     },
     ledges: [
-      { id: 'ledge-guarded', x: 265, y: 112, width: 115, height: 14, guardLeft: true, guardRight: true, windExposure: 0.9 },
-      { id: 'ledge-unguarded', x: 550, y: 112, width: 115, height: 14, guardLeft: false, guardRight: false, windExposure: 1.2 },
+      { id: 'ledge-sw', x: 265, y: 108, width: 150, height: 14, guardLeft: true, guardRight: true, windExposure: 0.9 },
     ],
     tokens: [
-      { id: 'token-guarded', label: 'T1', x: 300, y: 88, width: 24, height: 24, mass: 1.1, windResistance: 1.0, respawnDelay: 1.6, ledgeId: 'ledge-guarded' },
-      { id: 'token-unguarded', label: 'T2', x: 595, y: 88, width: 24, height: 24, mass: 0.7, windResistance: 1.0, respawnDelay: 1.6, ledgeId: 'ledge-unguarded' },
+      { id: 'tok-1', label: 'T1', x: 280, y: 84, width: 24, height: 24, mass: 1.0, windResistance: 1.0, respawnDelay: 1.5, ledgeId: 'ledge-sw', draggable: true },
+    ],
+    pressureSwitches: [
+      {
+        id: 'sw-b',
+        label: 'SW B',
+        x: 345,
+        y: 98,
+        width: 56,
+        height: 12,
+        minimumWeight: 1.0,
+        enabled: true,
+        mechanismLinks: [
+          { targetType: MECHANISM_LINK_TYPES.SCREW_PUMP, targetId: 'pump-b', behaviour: ACTIVATION_BEHAVIOURS.ENABLE_WHEN_LIT },
+        ],
+      },
     ],
   };
 }
 
+/** LEVEL 9 — The Lighthouse Network (Very Hard): Gated cistern + 3-prism relay + cascade + wind. */
 function buildLevel9() {
-  const pumps = createBasePumps({ westSpeed: 3.3, eastSpeed: 3.3, tiltAngle: -0.48 });
+  const { pump1, basin, pump2, cistern } = makeCascadeChain({
+    pump1Id: 'pump-net-1',
+    pump1Label: 'SEA PUMP',
+    pump1X: 355,
+    pump1Y: 365,
+    pump1Speed: 3.6,
+    basinId: 'basin-net',
+    basinName: 'CENTRAL BASIN',
+    basinCapacity: 7,
+    pump2Id: 'pump-net-2',
+    pump2Label: 'TOWER PUMP',
+    pump2Speed: 3.4,
+    pump2Enabled: false,
+    cisternId: 'cistern-net',
+    cisternName: 'MAIN CISTERN',
+    cisternCapacity: 5,
+    cisternEnabled: false,
+  });
   return {
     id: 'level-09',
     number: 9,
     name: 'The Lighthouse Network',
-    description: 'Combined mechanical pumping, three-prism relay, and heavy gusts.',
-    difficulty: 'Expert',
+    description: 'Align all 3 prisms to power Tower Pump, place T1 on Switch A to open Main Cistern, and beat the gusts.',
+    difficulty: 'Very Hard',
     objective: {
-      requiredDeliveries: 6,
+      requiredDeliveries: 5,
       requiredLitPrisms: 3,
-      description: 'Relay beam through all 3 prisms and deliver 6 water parcels.',
+      description: 'Power Tower Pump (3 prisms), open Main Cistern (Switch A), and deliver 5 parcels.',
     },
-    pumps,
+    pumps: [pump1, pump2],
     prisms: [
-      { id: 'prism-alpha', label: 'PRISM ALPHA', x: 380, y: OPTICS_DEFAULTS.sourceY, angle: 0.25, enabled: true },
-      { id: 'prism-beta', label: 'PRISM BETA', x: 610, y: OPTICS_DEFAULTS.sourceY, angle: 0.35, enabled: true },
-      { id: 'prism-gamma', label: 'PRISM GAMMA', x: 830, y: OPTICS_DEFAULTS.sourceY, angle: 1.4, enabled: true },
+      { id: 'prism-alpha', label: 'PRISM A', x: 350, y: OPTICS_DEFAULTS.sourceY, angle: 0.3, enabled: true },
+      { id: 'prism-beta', label: 'PRISM B', x: 540, y: 148, angle: -0.45, enabled: true },
+      { id: 'prism-gamma', label: 'PRISM C', x: 720, y: 148, angle: 0.7, enabled: true },
     ],
-    parcels: makeParcelsForPumps(pumps, [4, 4]),
-    cisterns: createBaseCisterns(4, 4),
+    opticalReceivers: [
+      {
+        id: 'rec-net',
+        label: 'REC NET',
+        x: 865,
+        y: 148,
+        radius: 20,
+        enabled: true,
+        mechanismLinks: [
+          { targetType: MECHANISM_LINK_TYPES.SCREW_PUMP, targetId: 'pump-net-2', behaviour: ACTIVATION_BEHAVIOURS.ENABLE_WHEN_LIT },
+        ],
+      },
+    ],
+    parcels: makeParcelsAtPump(pump1, 7),
+    cisterns: [cistern],
+    intermediateBasins: [basin],
     wind: {
       enabled: true,
       direction: -1,
-      calmDuration: 2.2,
+      calmDuration: 2.3,
       warningDuration: 1.2,
-      gustDuration: 2.7,
-      maxStrength: 225,
+      gustDuration: 2.3,
+      maxStrength: 215,
       rampTime: 0.35,
+      waterDriftFactor: 0.75,
     },
     ledges: [
-      { id: 'ledge-guarded', x: 255, y: 112, width: 110, height: 14, guardLeft: true, guardRight: true, windExposure: 0.95 },
-      { id: 'ledge-unguarded', x: 475, y: 112, width: 110, height: 14, guardLeft: false, guardRight: false, windExposure: 1.25 },
+      { id: 'ledge-net', x: 260, y: 108, width: 155, height: 14, guardLeft: true, guardRight: true, windExposure: 1.0 },
     ],
     tokens: [
-      { id: 'token-guarded', label: 'T1', x: 295, y: 88, width: 24, height: 24, mass: 1.0, windResistance: 1.0, respawnDelay: 1.5, ledgeId: 'ledge-guarded' },
-      { id: 'token-unguarded', label: 'T2', x: 515, y: 88, width: 24, height: 24, mass: 0.65, windResistance: 0.9, respawnDelay: 1.5, ledgeId: 'ledge-unguarded' },
+      { id: 'tok-1', label: 'T1', x: 375, y: 84, width: 24, height: 24, mass: 1.0, windResistance: 1.0, respawnDelay: 1.5, ledgeId: 'ledge-net', draggable: true },
+    ],
+    pressureSwitches: [
+      {
+        id: 'sw-cistern',
+        label: 'CISTERN SW',
+        x: 280,
+        y: 98,
+        width: 58,
+        height: 12,
+        minimumWeight: 1.0,
+        enabled: true,
+        mechanismLinks: [
+          { targetType: MECHANISM_LINK_TYPES.CISTERN, targetId: 'cistern-net', behaviour: ACTIVATION_BEHAVIOURS.ENABLE_WHEN_LIT },
+        ],
+      },
     ],
   };
 }
 
+/** LEVEL 10 — Beacon & Brine (Expert): Full multi-stage synthesis of all systems. */
 function buildLevel10() {
-  const pumps = createBasePumps({ westSpeed: 3.2, eastSpeed: 3.2, tiltAngle: -0.5 });
+  const chainA = makeCascadeChain({
+    pump1Id: 'pump-10-a1',
+    pump1Label: 'WEST INTAKE',
+    pump1X: 350,
+    pump1Y: 365,
+    pump1Speed: 3.5,
+    basinId: 'basin-10',
+    basinName: 'SURGE BASIN',
+    basinCapacity: 3,
+    pump2Id: 'pump-10-a2',
+    pump2Label: 'BEACON PUMP',
+    pump2Speed: 3.4,
+    pump2Enabled: false,
+    cisternId: 'cistern-10-a',
+    cisternName: 'WEST CISTERN',
+    cisternCapacity: 3,
+  });
+  const pumpEast = {
+    id: 'pump-10-east',
+    label: 'TIDAL PUMP',
+    x: 750,
+    y: 390,
+    length: 170,
+    radius: PUMP_DEFAULTS.defaultRadius,
+    tiltAngle: PUMP_DEFAULTS.defaultTiltAngle,
+    speed: 3.3,
+    enabled: false,
+  };
   return {
     id: 'level-10',
     number: 10,
     name: 'Beacon & Brine',
-    description: 'Full high-pressure coastal mastery challenge.',
-    difficulty: 'Master',
+    description: 'Master all systems: align the 3-prism relay, hold Switch A with both tokens, and time lifts in gale winds.',
+    difficulty: 'Expert',
     objective: {
       requiredDeliveries: 6,
       requiredLitPrisms: 3,
-      description: 'Align all 3 prisms and deliver 6 water parcels in gale winds.',
+      description: 'Light 3 prisms, power both routes, and fill West & East Cisterns (6 total).',
     },
-    pumps,
+    pumps: [chainA.pump1, chainA.pump2, pumpEast],
     prisms: [
-      { id: 'prism-alpha', label: 'PRISM ALPHA', x: 380, y: OPTICS_DEFAULTS.sourceY, angle: 0.32, enabled: true },
-      { id: 'prism-beta', label: 'PRISM BETA', x: 610, y: OPTICS_DEFAULTS.sourceY, angle: 0.52, enabled: true },
-      { id: 'prism-gamma', label: 'PRISM GAMMA', x: 830, y: OPTICS_DEFAULTS.sourceY, angle: 1.15, enabled: true },
+      { id: 'prism-alpha', label: 'PRISM A', x: 360, y: OPTICS_DEFAULTS.sourceY, angle: 0.38, enabled: true },
+      { id: 'prism-beta', label: 'PRISM B', x: 560, y: 148, angle: 0.42, enabled: true },
+      { id: 'prism-gamma', label: 'PRISM C', x: 740, y: 148, angle: -0.5, enabled: true },
     ],
-    parcels: makeParcelsForPumps(pumps, [4, 4]),
-    cisterns: createBaseCisterns(4, 4),
+    opticalReceivers: [
+      {
+        id: 'rec-master',
+        label: 'REC MASTER',
+        x: 880,
+        y: 148,
+        radius: 20,
+        enabled: true,
+        mechanismLinks: [
+          { targetType: MECHANISM_LINK_TYPES.SCREW_PUMP, targetId: 'pump-10-a2', behaviour: ACTIVATION_BEHAVIOURS.ENABLE_WHEN_LIT },
+        ],
+      },
+    ],
+    parcels: [
+      ...makeParcelsAtPump(chainA.pump1, 4, 'west'),
+      ...makeParcelsAtPump(pumpEast, 5, 'east'),
+    ],
+    cisterns: [
+      chainA.cistern,
+      makeCisternAtExit('cistern-10-b', 'EAST CISTERN', pumpEast, 3, true, 2),
+    ],
+    intermediateBasins: [chainA.basin],
     wind: {
       enabled: true,
       direction: 1,
-      calmDuration: 2.0,
-      warningDuration: 1.1,
-      gustDuration: 2.8,
-      maxStrength: 250,
+      calmDuration: 2.2,
+      warningDuration: 1.2,
+      gustDuration: 2.4,
+      maxStrength: 230,
       rampTime: 0.35,
+      waterDriftFactor: 0.85,
     },
     ledges: [
-      { id: 'ledge-guarded', x: 260, y: 112, width: 105, height: 14, guardLeft: true, guardRight: true, windExposure: 1.0 },
-      { id: 'ledge-unguarded-a', x: 475, y: 112, width: 105, height: 14, guardLeft: false, guardRight: false, windExposure: 1.35 },
-      { id: 'ledge-unguarded-b', x: 675, y: 112, width: 105, height: 14, guardLeft: false, guardRight: false, windExposure: 1.35 },
+      { id: 'ledge-10', x: 255, y: 108, width: 195, height: 14, guardLeft: true, guardRight: true, windExposure: 0.85 },
     ],
     tokens: [
-      { id: 'token-1', label: 'T1', x: 280, y: 88, width: 24, height: 24, mass: 1.1, windResistance: 1.0, respawnDelay: 1.4, ledgeId: 'ledge-guarded' },
-      { id: 'token-2', label: 'T2', x: 500, y: 88, width: 24, height: 24, mass: 0.55, windResistance: 0.85, respawnDelay: 1.4, ledgeId: 'ledge-unguarded-a' },
-      { id: 'token-3', label: 'T3', x: 700, y: 88, width: 24, height: 24, mass: 0.75, windResistance: 0.95, respawnDelay: 1.4, ledgeId: 'ledge-unguarded-b' },
+      { id: 'tok-10-1', label: 'T1', x: 268, y: 84, width: 24, height: 24, mass: 0.7, windResistance: 1.0, respawnDelay: 1.4, ledgeId: 'ledge-10', draggable: true },
+      { id: 'tok-10-2', label: 'T2', x: 300, y: 84, width: 24, height: 24, mass: 0.7, windResistance: 1.0, respawnDelay: 1.4, ledgeId: 'ledge-10', draggable: true },
+    ],
+    pressureSwitches: [
+      {
+        id: 'sw-10',
+        label: 'TIDAL SW',
+        x: 360,
+        y: 98,
+        width: 90,
+        height: 12,
+        minimumWeight: 1.3,
+        enabled: true,
+        mechanismLinks: [
+          { targetType: MECHANISM_LINK_TYPES.SCREW_PUMP, targetId: 'pump-10-east', behaviour: ACTIVATION_BEHAVIOURS.ENABLE_WHEN_LIT },
+        ],
+      },
     ],
   };
 }
