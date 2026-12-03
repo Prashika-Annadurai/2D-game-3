@@ -22,7 +22,11 @@ import {
   validateLevelConfig,
 } from './levelConfig.js';
 import { ObjectiveManager } from './objectiveManager.js';
-import { OpticalReceiver, applyReceiverLinks } from './opticalReceiver.js';
+import {
+  OpticalReceiver,
+  applyMechanismLinks,
+} from './opticalReceiver.js';
+import { PressureSwitch } from './pressureSwitch.js';
 import { ScrewPump } from './screwPump.js';
 import { Token, TokenManager } from './token.js';
 import { WaterManager } from './waterManager.js';
@@ -69,9 +73,13 @@ export class Game {
   #basinsById = new Map();
   #receivers = [];
   #receiversById = new Map();
+  #switches = [];
+  #switchesById = new Map();
   #objective = new ObjectiveManager({ requiredDeliveries: 3 });
   #windManager = new WindManager();
   #tokenManager = new TokenManager();
+  #draggedTokenId = null;
+  #hoveredTokenId = null;
   #audio;
   #effects = new EffectsManager();
   #prevWindPhase = null;
@@ -159,6 +167,18 @@ export class Game {
     return [...this.#receivers];
   }
 
+  get switches() {
+    return [...this.#switches];
+  }
+
+  get draggedTokenId() {
+    return this.#draggedTokenId;
+  }
+
+  get hoveredTokenId() {
+    return this.#hoveredTokenId;
+  }
+
   get objective() {
     return this.#objective;
   }
@@ -237,6 +257,10 @@ export class Game {
     return this.#receiversById.get(id) ?? null;
   }
 
+  getSwitch(id) {
+    return this.#switchesById.get(id) ?? null;
+  }
+
   setState(nextState) {
     if (!VALID_STATES.has(nextState)) {
       throw new Error(`Invalid game state: ${String(nextState)}`);
@@ -246,6 +270,8 @@ export class Game {
       this.#interaction.reset();
       this.#syncSelection();
       this.#hoveredCrank = null;
+      this.#hoveredTokenId = null;
+      this.#releaseDraggedToken();
       this.#activePrismDirection = 0;
       this.#activePrismId = null;
       this.#showControlGuide = false;
@@ -349,7 +375,17 @@ export class Game {
       this.#receivers.push(receiver);
       this.#receiversById.set(receiver.id, receiver);
     }
-    this.#evaluateOpticalReceivers({ emitFeedback: false });
+
+    this.#switches = [];
+    this.#switchesById.clear();
+    for (const switchCfg of config.pressureSwitches ?? []) {
+      const sw = new PressureSwitch(switchCfg);
+      this.#switches.push(sw);
+      this.#switchesById.set(sw.id, sw);
+    }
+
+    this.#draggedTokenId = null;
+    this.#hoveredTokenId = null;
     this.#objective.reset();
     this.#objective.setRequiredDeliveries(config.objective.requiredDeliveries);
     this.#objective.setRequiredLitPrisms(config.objective.requiredLitPrisms ?? 0);
@@ -369,6 +405,8 @@ export class Game {
     for (const tokenCfg of config.tokens) {
       this.#tokenManager.addToken(new Token(tokenCfg));
     }
+
+    this.#evaluateMechanisms({ emitFeedback: false });
 
     this.#interactionStatus = `${config.name} — ${config.objective.description}`;
     return true;
@@ -432,6 +470,8 @@ export class Game {
       this.#activePrismDirection = 0;
       this.#activePrismId = null;
       this.#hoveredCrank = null;
+      this.#hoveredTokenId = null;
+      this.#releaseDraggedToken();
       this.#interaction.update(null, []);
       this.#audio.pause();
       this.setState(GAME_STATES.PAUSED);
@@ -472,10 +512,9 @@ export class Game {
     this.#optics.reset();
     this.#resetCisterns();
     this.#resetBasins();
-    this.#resetReceivers();
+    this.#resetTokensAndWind();
+    this.#resetReceiversAndSwitches();
     this.#objective.reset();
-    this.#windManager.reset();
-    this.#tokenManager.reset();
     this.#effects.clear();
     this.#audio.stopAmbience();
     this.setState(GAME_STATES.MENU);
@@ -484,19 +523,20 @@ export class Game {
   resetSession() {
     this.#isStartHovered = false;
     this.#stopHoldRotation();
+    this.#releaseDraggedToken();
     this.#activePrismDirection = 0;
     this.#activePrismId = null;
     this.#hoveredCrank = null;
+    this.#hoveredTokenId = null;
     this.#interaction.reset();
     this.#resetPumps();
     this.#waterManager.reset();
     this.#optics.reset();
     this.#resetCisterns();
     this.#resetBasins();
-    this.#resetReceivers();
+    this.#resetTokensAndWind();
+    this.#resetReceiversAndSwitches();
     this.#objective.reset();
-    this.#windManager.reset();
-    this.#tokenManager.reset();
     this.#effects.clear();
     this.#audio.destroy();
   }
@@ -548,15 +588,45 @@ export class Game {
     }
   }
 
-  #resetReceivers() {
+  #resetTokensAndWind() {
+    this.#windManager.reset();
+    this.#tokenManager.reset();
+  }
+
+  #resetReceiversAndSwitches() {
     for (const receiver of this.#receivers) {
       receiver.reset();
     }
-    this.#evaluateOpticalReceivers({ emitFeedback: false });
+    for (const sw of this.#switches) {
+      sw.reset();
+    }
+    this.#evaluateMechanisms({ emitFeedback: false });
   }
 
-  #evaluateOpticalReceivers({ emitFeedback = true } = {}) {
-    if (this.#receivers.length === 0) {
+  #releaseDraggedToken() {
+    if (this.#draggedTokenId) {
+      const token = this.#tokenManager.getToken(this.#draggedTokenId);
+      if (token) {
+        token.setDragging(false);
+      }
+      this.#draggedTokenId = null;
+    }
+  }
+
+  #findDraggableToken(point) {
+    if (!point) {
+      return null;
+    }
+    for (const token of this.#tokenManager.getTokens()) {
+      if (token.active && token.draggable && hitTestBounds(point, token.getBounds())) {
+        return token;
+      }
+    }
+    return null;
+  }
+
+  #evaluateMechanisms({ emitFeedback = true } = {}) {
+    if (this.#receivers.length === 0 && this.#switches.length === 0) {
       return;
     }
 
@@ -576,7 +646,19 @@ export class Game {
       }
     }
 
-    applyReceiverLinks(this.#receivers, {
+    const tokens = this.#tokenManager.getTokens();
+    for (const sw of this.#switches) {
+      const wasActive = sw.activated;
+      const isActive = sw.evaluate(tokens);
+      if (emitFeedback && isActive !== wasActive) {
+        this.#audio.playSfx('uiSelect');
+        this.#interactionStatus = isActive
+          ? `${sw.label} pressed — linked mechanism online!`
+          : `${sw.label} released — linked mechanism offline.`;
+      }
+    }
+
+    applyMechanismLinks([...this.#receivers, ...this.#switches], {
       getPump: (id) => this.getPump(id),
       getBasin: (id) => this.getBasin(id),
       getCistern: (id) => this.getCistern(id),
@@ -701,6 +783,21 @@ export class Game {
         ? this.#hitTestHudButtons(pointer)
         : null;
       this.#hoveredCrank = pointer.inside ? this.#findCrankHit(pointer) : null;
+      this.#hoveredTokenId =
+        pointer.inside && !this.#hoveredCrank
+          ? (this.#findDraggableToken(pointer)?.id ?? null)
+          : null;
+
+      if (input.isPointerDown && this.#draggedTokenId && pointer.inside) {
+        const dragged = this.#tokenManager.getToken(this.#draggedTokenId);
+        if (dragged && dragged.active) {
+          dragged.updateDragTarget(pointer.x, pointer.y);
+        } else {
+          this.#releaseDraggedToken();
+        }
+      } else if (!input.isPointerDown && this.#draggedTokenId) {
+        this.#releaseDraggedToken();
+      }
 
       const remainingClicks = [];
       for (const click of clicks) {
@@ -719,9 +816,29 @@ export class Game {
         if (crankHit) {
           this.#interaction.select(crankHit.targetId);
           this.#syncSelection();
-        } else {
-          remainingClicks.push(click);
+          continue;
         }
+        const tokenHit = this.#findDraggableToken(click);
+        if (tokenHit) {
+          this.#releaseDraggedToken();
+          tokenHit.setDragging(true, click.x, click.y);
+          this.#draggedTokenId = tokenHit.id;
+          this.#interactionStatus = `Moving ${tokenHit.label} — release mouse to place.`;
+          this.#audio.playSfx('uiSelect');
+          continue;
+        }
+
+        // Feedback if player clicks a locked pump
+        const lockedPump = this.#pumps.find(
+          (p) => !p.enabled && hitTestBounds(click, p.getBounds())
+        );
+        if (lockedPump) {
+          this.#interactionStatus = `${lockedPump.label} is locked — activate its linked switch or receiver.`;
+          this.#audio.playSfx('uiSelect');
+          continue;
+        }
+
+        remainingClicks.push(click);
       }
 
       const events = this.#interaction.update(pointer, remainingClicks);
@@ -1055,7 +1172,6 @@ export class Game {
     }
 
     this.#optics.traceBeam();
-    this.#evaluateOpticalReceivers({ emitFeedback: true });
     this.#windManager.update(dt);
 
     const windState = this.#windManager.getState();
@@ -1072,6 +1188,9 @@ export class Game {
     for (const evt of tokenEvents) {
       const token = this.#tokenManager.getToken(evt.tokenId);
       if (evt.type === 'fell') {
+        if (this.#draggedTokenId === evt.tokenId) {
+          this.#draggedTokenId = null;
+        }
         this.#interactionStatus = `${token?.label ?? evt.tokenId} blown off unguarded ledge!`;
         this.#audio.playSfx('tokenFall');
         if (token) {
@@ -1089,6 +1208,8 @@ export class Game {
         }
       }
     }
+
+    this.#evaluateMechanisms({ emitFeedback: true });
 
     for (const cistern of this.#cisterns) {
       cistern.update(dt);

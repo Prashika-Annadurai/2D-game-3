@@ -823,6 +823,91 @@ export function validateLevelConfig(level, seenLevelIds = null) {
     }
   }
 
+  // Optional pressure switches & mechanism links
+  if (level.pressureSwitches !== undefined) {
+    assertCondition(
+      Array.isArray(level.pressureSwitches),
+      levelId,
+      'pressureSwitches',
+      'must be an array when provided'
+    );
+    assertUniqueIds(level.pressureSwitches, levelId, 'pressureSwitches');
+
+    const pumpIds = new Set(level.pumps.map((p) => p.id));
+    const cisternIds = new Set(level.cisterns.map((c) => c.id));
+    const basinIds = new Set((level.intermediateBasins ?? []).map((b) => b.id));
+    const validTypes = new Set(Object.values(MECHANISM_LINK_TYPES));
+    const validBehaviours = new Set(Object.values(ACTIVATION_BEHAVIOURS));
+
+    for (const s of level.pressureSwitches) {
+      assertInCanvas(s.x, s.y, levelId, `pressureSwitches.${s.id}`);
+      assertCondition(
+        Number.isFinite(s.width) && s.width > 0,
+        levelId,
+        `pressureSwitches.${s.id}.width`,
+        'must be > 0'
+      );
+      assertCondition(
+        Number.isFinite(s.height) && s.height > 0,
+        levelId,
+        `pressureSwitches.${s.id}.height`,
+        'must be > 0'
+      );
+      assertCondition(
+        Number.isFinite(s.minimumWeight) && s.minimumWeight > 0,
+        levelId,
+        `pressureSwitches.${s.id}.minimumWeight`,
+        'must be > 0'
+      );
+
+      if (s.mechanismLinks !== undefined) {
+        assertCondition(
+          Array.isArray(s.mechanismLinks),
+          levelId,
+          `pressureSwitches.${s.id}.mechanismLinks`,
+          'must be an array'
+        );
+        const seenLinks = new Set();
+        for (const link of s.mechanismLinks) {
+          assertCondition(
+            link && validTypes.has(link.targetType),
+            levelId,
+            `pressureSwitches.${s.id}.mechanismLinks`,
+            `invalid targetType "${link?.targetType}"`
+          );
+          const behaviour = link.behaviour ?? ACTIVATION_BEHAVIOURS.ENABLE_WHEN_LIT;
+          assertCondition(
+            validBehaviours.has(behaviour),
+            levelId,
+            `pressureSwitches.${s.id}.mechanismLinks`,
+            `invalid behaviour "${behaviour}"`
+          );
+          const linkKey = `${link.targetType}:${link.targetId}`;
+          assertCondition(
+            !seenLinks.has(linkKey),
+            levelId,
+            `pressureSwitches.${s.id}.mechanismLinks`,
+            `duplicate link "${linkKey}"`
+          );
+          seenLinks.add(linkKey);
+
+          const targetSet =
+            link.targetType === MECHANISM_LINK_TYPES.SCREW_PUMP
+              ? pumpIds
+              : link.targetType === MECHANISM_LINK_TYPES.INTERMEDIATE_BASIN
+                ? basinIds
+                : cisternIds;
+          assertCondition(
+            targetSet.has(link.targetId),
+            levelId,
+            `pressureSwitches.${s.id}.mechanismLinks`,
+            `references unknown ${link.targetType} "${link.targetId}"`
+          );
+        }
+      }
+    }
+  }
+
   return true;
 }
 

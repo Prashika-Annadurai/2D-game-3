@@ -179,17 +179,17 @@ export class OpticalReceiver {
 }
 
 /**
- * Evaluates all receiver mechanism links and updates target enabled states
- * deterministically without affecting unlinked mechanisms.
+ * Evaluates all link sources (optical receivers, pressure switches) and updates
+ * target enabled states deterministically without unpredictable overrides.
  */
-export function applyReceiverLinks(
-  receivers = [],
+export function applyMechanismLinks(
+  sources = [],
   { getPump, getBasin, getCistern, interaction } = {}
 ) {
   const targetStates = new Map();
 
-  for (const receiver of receivers) {
-    for (const link of receiver.mechanismLinks) {
+  for (const source of sources) {
+    for (const link of source.mechanismLinks) {
       const key = `${link.targetType}:${link.targetId}`;
       const isEnableWhenLit =
         link.behaviour !== ACTIVATION_BEHAVIOURS.DISABLE_WHEN_LIT;
@@ -198,36 +198,49 @@ export function applyReceiverLinks(
         targetStates.set(key, {
           targetType: link.targetType,
           targetId: link.targetId,
-          shouldEnable: !isEnableWhenLit,
+          hasEnableRule: false,
+          anyEnableActive: false,
+          anyDisableActive: false,
         });
       }
 
       const entry = targetStates.get(key);
       if (isEnableWhenLit) {
-        if (receiver.activated) {
-          entry.shouldEnable = true;
+        entry.hasEnableRule = true;
+        if (source.activated) {
+          entry.anyEnableActive = true;
         }
-      } else if (receiver.activated) {
-        entry.shouldEnable = false;
+      } else if (source.activated) {
+        entry.anyDisableActive = true;
       }
     }
   }
 
-  for (const { targetType, targetId, shouldEnable } of targetStates.values()) {
+  for (const entry of targetStates.values()) {
+    const shouldEnable = entry.anyDisableActive
+      ? false
+      : entry.hasEnableRule
+        ? entry.anyEnableActive
+        : true;
+
     let target = null;
-    if (targetType === MECHANISM_LINK_TYPES.SCREW_PUMP) {
-      target = getPump?.(targetId) ?? null;
-    } else if (targetType === MECHANISM_LINK_TYPES.INTERMEDIATE_BASIN) {
-      target = getBasin?.(targetId) ?? null;
-    } else if (targetType === MECHANISM_LINK_TYPES.CISTERN) {
-      target = getCistern?.(targetId) ?? null;
+    if (entry.targetType === MECHANISM_LINK_TYPES.SCREW_PUMP) {
+      target = getPump?.(entry.targetId) ?? null;
+    } else if (entry.targetType === MECHANISM_LINK_TYPES.INTERMEDIATE_BASIN) {
+      target = getBasin?.(entry.targetId) ?? null;
+    } else if (entry.targetType === MECHANISM_LINK_TYPES.CISTERN) {
+      target = getCistern?.(entry.targetId) ?? null;
     }
 
     if (target) {
       target.setEnabled(shouldEnable);
-      if (interaction && targetType === MECHANISM_LINK_TYPES.SCREW_PUMP) {
-        interaction.setEnabled(targetId, shouldEnable);
+      if (interaction && entry.targetType === MECHANISM_LINK_TYPES.SCREW_PUMP) {
+        interaction.setEnabled(entry.targetId, shouldEnable);
       }
     }
   }
+}
+
+export function applyReceiverLinks(receivers = [], targets = {}) {
+  applyMechanismLinks(receivers, targets);
 }

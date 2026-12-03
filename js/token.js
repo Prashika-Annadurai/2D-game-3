@@ -23,6 +23,10 @@ export class Token {
   #grounded = false;
   #falling = false;
   #sliding = false;
+  #draggable;
+  #dragging = false;
+  #dragTargetX = null;
+  #dragTargetY = null;
 
   constructor({
     id,
@@ -34,6 +38,7 @@ export class Token {
     mass = TOKEN_DEFAULTS.defaultMass,
     windResistance = TOKEN_DEFAULTS.defaultWindResistance,
     respawnDelay = TOKEN_DEFAULTS.respawnDelay,
+    draggable = true,
   }) {
     if (!id) {
       throw new Error('Token requires a unique id.');
@@ -50,6 +55,7 @@ export class Token {
     this.#mass = Math.max(0.1, mass);
     this.#windResistance = Math.max(0.1, windResistance);
     this.#respawnDelay = Math.max(0.1, respawnDelay);
+    this.#draggable = Boolean(draggable);
   }
 
   get id() {
@@ -120,6 +126,44 @@ export class Token {
     return this.#spawnY;
   }
 
+  get draggable() {
+    return this.#draggable;
+  }
+
+  get dragging() {
+    return this.#dragging;
+  }
+
+  setDragging(dragging, targetX = null, targetY = null) {
+    if (!this.#draggable || !this.#active) {
+      this.#dragging = false;
+      this.#dragTargetX = null;
+      this.#dragTargetY = null;
+      return false;
+    }
+    this.#dragging = Boolean(dragging);
+    if (this.#dragging) {
+      this.#dragTargetX = Number.isFinite(targetX) ? targetX : this.#x + this.#width / 2;
+      this.#dragTargetY = Number.isFinite(targetY) ? targetY : this.#y + this.#height / 2;
+    } else {
+      this.#dragTargetX = null;
+      this.#dragTargetY = null;
+    }
+    return this.#dragging;
+  }
+
+  updateDragTarget(targetX, targetY) {
+    if (!this.#dragging) {
+      return;
+    }
+    if (Number.isFinite(targetX)) {
+      this.#dragTargetX = targetX;
+    }
+    if (Number.isFinite(targetY)) {
+      this.#dragTargetY = targetY;
+    }
+  }
+
   getBounds() {
     return {
       type: 'rect',
@@ -140,6 +184,9 @@ export class Token {
     this.#grounded = false;
     this.#falling = false;
     this.#sliding = false;
+    this.#dragging = false;
+    this.#dragTargetX = null;
+    this.#dragTargetY = null;
   }
 
   update(dt, windState, ledges = []) {
@@ -162,26 +209,43 @@ export class Token {
     const inertia = this.#mass * this.#windResistance;
     const windAccel = (signedForce * exposure) / inertia;
 
-    this.#vx += windAccel * dt;
-
-    // Apply surface friction when supported
-    if (support) {
-      const frictionDelta = TOKEN_DEFAULTS.friction * dt;
-      if (Math.abs(this.#vx) <= frictionDelta && Math.abs(windAccel) < 5) {
-        this.#vx = 0;
-      } else if (this.#vx > 0) {
-        this.#vx = Math.max(0, this.#vx - frictionDelta);
-      } else if (this.#vx < 0) {
-        this.#vx = Math.min(0, this.#vx + frictionDelta);
-      }
-      this.#vy = 0;
-      this.#grounded = true;
+    if (this.#dragging && this.#dragTargetX !== null && this.#dragTargetY !== null) {
+      const centerX = this.#x + this.#width / 2;
+      const centerY = this.#y + this.#height / 2;
+      const maxSpeed = 420;
+      const gain = 12;
+      this.#vx = Math.max(
+        -maxSpeed,
+        Math.min(maxSpeed, (this.#dragTargetX - centerX) * gain)
+      );
+      this.#vy = Math.max(
+        -maxSpeed,
+        Math.min(maxSpeed, (this.#dragTargetY - centerY) * gain)
+      );
+      this.#grounded = Boolean(support);
       this.#falling = false;
     } else {
-      this.#vy += TOKEN_DEFAULTS.gravity * dt;
-      this.#grounded = false;
-      this.#falling = true;
-      this.#sliding = false;
+      this.#vx += windAccel * dt;
+
+      // Apply surface friction when supported
+      if (support) {
+        const frictionDelta = TOKEN_DEFAULTS.friction * dt;
+        if (Math.abs(this.#vx) <= frictionDelta && Math.abs(windAccel) < 5) {
+          this.#vx = 0;
+        } else if (this.#vx > 0) {
+          this.#vx = Math.max(0, this.#vx - frictionDelta);
+        } else if (this.#vx < 0) {
+          this.#vx = Math.min(0, this.#vx + frictionDelta);
+        }
+        this.#vy = 0;
+        this.#grounded = true;
+        this.#falling = false;
+      } else {
+        this.#vy += TOKEN_DEFAULTS.gravity * dt;
+        this.#grounded = false;
+        this.#falling = true;
+        this.#sliding = false;
+      }
     }
 
     const prevBottom = this.#y + this.#height;
@@ -282,6 +346,8 @@ export class Token {
       grounded: this.#grounded,
       falling: this.#falling,
       sliding: this.#sliding,
+      draggable: this.#draggable,
+      dragging: this.#dragging,
       respawnTimer: this.#respawnTimer,
       spawnX: this.#spawnX,
       spawnY: this.#spawnY,

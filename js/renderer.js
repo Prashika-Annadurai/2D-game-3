@@ -129,6 +129,16 @@ export class Renderer {
     const campaignHover =
       game.state === GAME_STATES.CAMPAIGN_SELECT &&
       Boolean(game.campaignUi?.hoveredTarget);
+    if (game.state === GAME_STATES.PLAYING) {
+      if (game.draggedTokenId) {
+        this.#canvas.style.cursor = 'grabbing';
+        return;
+      }
+      if (game.hoveredTokenId) {
+        this.#canvas.style.cursor = 'grab';
+        return;
+      }
+    }
     const playHover =
       game.state === GAME_STATES.PLAYING &&
       (game.interaction?.hoveredId !== null ||
@@ -440,7 +450,8 @@ export class Renderer {
     this.#drawOpticalBeam(ctx, game.optics);
     this.#drawOpticalReceivers(ctx, game);
     this.#drawWindStreaks(ctx, game.windManager?.getState?.(), game.playTime);
-    this.#drawLedgesAndTokens(ctx, game.tokenManager);
+    this.#drawLedgesAndTokens(ctx, game.tokenManager, game);
+    this.#drawPressureSwitches(ctx, game);
     this.#drawPumpWaterPorts(ctx, game.pumps ?? []);
     this.#drawIntermediateBasins(ctx, game.basins ?? [], game.pumps ?? []);
     this.#drawCisterns(ctx, game.cisterns ?? []);
@@ -858,7 +869,7 @@ export class Renderer {
         ? 'CW ↻'
         : 'CCW ↺'
       : isDisabled
-        ? 'NEEDS BEAM'
+        ? 'LOCKED • NEEDS SIGNAL'
         : isSelected
           ? 'SELECTED • IDLE'
           : 'IDLE';
@@ -1225,7 +1236,7 @@ export class Renderer {
     ctx.restore();
   }
 
-  #drawLedgesAndTokens(ctx, tokenManager) {
+  #drawLedgesAndTokens(ctx, tokenManager, game = null) {
     if (!tokenManager) {
       return;
     }
@@ -1298,17 +1309,22 @@ export class Renderer {
         ctx.stroke();
       }
 
-      ctx.fillStyle = st.falling
-        ? PALETTE.copperBright
-        : st.sliding
-          ? '#2a6f7d'
-          : PALETTE.copper;
-      ctx.strokeStyle = st.falling
-        ? '#ffd384'
-        : st.sliding
-          ? '#8ae4f2'
-          : PALETTE.brassBright;
-      ctx.lineWidth = 2;
+      ctx.fillStyle = st.dragging
+        ? '#2d7a8a'
+        : st.falling
+          ? PALETTE.copperBright
+          : st.sliding
+            ? '#2a6f7d'
+            : PALETTE.copper;
+      ctx.strokeStyle =
+        st.dragging || game?.hoveredTokenId === st.id
+          ? '#d8fbff'
+          : st.falling
+            ? '#ffd384'
+            : st.sliding
+              ? '#8ae4f2'
+              : PALETTE.brassBright;
+      ctx.lineWidth = st.dragging ? 2.5 : 2;
       this.#roundRect(ctx, st.x, st.y, st.width, st.height, 5);
       ctx.fill();
       ctx.stroke();
@@ -1318,6 +1334,72 @@ export class Renderer {
       ctx.font = `bold 11px ${FONTS.mono}`;
       ctx.fillStyle = PALETTE.textPrimary;
       ctx.fillText(st.label, st.x + st.width / 2, st.y + st.height / 2 + 0.5);
+      ctx.restore();
+    }
+  }
+
+  #drawPressureSwitches(ctx, game) {
+    const switches = game.switches ?? [];
+    if (switches.length === 0) {
+      return;
+    }
+
+    for (const sw of switches) {
+      const st = sw.getState();
+      ctx.save();
+
+      // Conduit lines to linked mechanisms
+      for (const link of st.mechanismLinks) {
+        const target =
+          link.targetType === 'screwPump'
+            ? game.getPump?.(link.targetId)
+            : link.targetType === 'intermediateBasin'
+              ? game.getBasin?.(link.targetId)
+              : game.getCistern?.(link.targetId);
+        if (!target) {
+          continue;
+        }
+        const tx = target.x + (target.width ? target.width / 2 : 0);
+        const ty = target.y + (target.height ? target.height / 2 : 0);
+
+        ctx.save();
+        ctx.setLineDash(st.activated ? [] : [4, 4]);
+        ctx.strokeStyle = st.activated
+          ? 'rgba(110, 231, 245, 0.72)'
+          : 'rgba(181, 132, 56, 0.35)';
+        ctx.lineWidth = st.activated ? 2 : 1.5;
+        ctx.beginPath();
+        ctx.moveTo(st.x + st.width / 2, st.y + st.height / 2);
+        ctx.lineTo(tx, ty);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      const plateOffsetY = st.activated ? 3 : 0;
+      ctx.fillStyle = st.activated ? '#237c8f' : PALETTE.brassDark;
+      ctx.strokeStyle = st.activated ? '#8ae4f2' : PALETTE.brassBright;
+      ctx.lineWidth = st.activated ? 2 : 1.5;
+      this.#roundRect(
+        ctx,
+        st.x,
+        st.y + plateOffsetY,
+        st.width,
+        st.height - plateOffsetY,
+        3
+      );
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = `bold 9.5px ${FONTS.mono}`;
+      ctx.fillStyle = st.activated ? '#d8fbff' : PALETTE.brassBright;
+      ctx.fillText(
+        `${st.label} ${st.appliedWeight.toFixed(1)}/${st.minimumWeight.toFixed(1)}`,
+        st.x + st.width / 2,
+        st.y - 8
+      );
+
       ctx.restore();
     }
   }
