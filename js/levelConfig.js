@@ -217,12 +217,12 @@ function buildLevel2() {
     },
     pumps: [pump],
     prisms: [],
-    parcels: makeParcelsAtPump(pump, 6),
+    parcels: makeParcelsAtPump(pump, 5),
     cisterns: [makeCisternAtExit('cistern-a', 'CISTERN A', pump, 3, true, 2)],
     wind: {
       enabled: true,
       direction: -1,
-      calmDuration: 3.2,
+      calmDuration: 2.8,
       warningDuration: 1.4,
       gustDuration: 2.2,
       maxStrength: 235,
@@ -649,7 +649,7 @@ function buildLevel9() {
     pump1Speed: 3.6,
     basinId: 'basin-net',
     basinName: 'CENTRAL BASIN',
-    basinCapacity: 7,
+    basinCapacity: 5,
     pump2Id: 'pump-net-2',
     pump2Label: 'TOWER PUMP',
     pump2Speed: 3.4,
@@ -689,7 +689,7 @@ function buildLevel9() {
         ],
       },
     ],
-    parcels: makeParcelsAtPump(pump1, 7),
+    parcels: makeParcelsAtPump(pump1, 6),
     cisterns: [cistern],
     intermediateBasins: [basin],
     wind: {
@@ -703,18 +703,18 @@ function buildLevel9() {
       waterDriftFactor: 0.75,
     },
     ledges: [
-      { id: 'ledge-net', x: 260, y: 108, width: 155, height: 14, guardLeft: true, guardRight: true, windExposure: 1.0 },
+      { id: 'ledge-net', x: 260, y: 108, width: 155, height: 14, guardLeft: false, guardRight: true, windExposure: 1.0 },
     ],
     tokens: [
-      { id: 'tok-1', label: 'T1', x: 375, y: 84, width: 24, height: 24, mass: 1.0, windResistance: 1.0, respawnDelay: 1.5, ledgeId: 'ledge-net', draggable: true },
+      { id: 'tok-1', label: 'T1', x: 375, y: 84, width: 24, height: 24, mass: 1.5, windResistance: 1.8, respawnDelay: 1.5, ledgeId: 'ledge-net', draggable: true },
     ],
     pressureSwitches: [
       {
         id: 'sw-cistern',
         label: 'CISTERN SW',
-        x: 280,
+        x: 260,
         y: 98,
-        width: 58,
+        width: 72,
         height: 12,
         minimumWeight: 1.0,
         enabled: true,
@@ -787,8 +787,8 @@ function buildLevel10() {
       },
     ],
     parcels: [
-      ...makeParcelsAtPump(chainA.pump1, 4, 'west'),
-      ...makeParcelsAtPump(pumpEast, 5, 'east'),
+      ...makeParcelsAtPump(chainA.pump1, 3, 'west'),
+      ...makeParcelsAtPump(pumpEast, 4, 'east'),
     ],
     cisterns: [
       chainA.cistern,
